@@ -92,8 +92,9 @@ local function fireRemote(path, ...)
     if not remote or not remote:IsA("RemoteEvent") then
         return false
     end
+    local args = {...}
     return pcall(function()
-        remote:FireServer(...)
+        remote:FireServer(table.unpack(args))
     end)
 end
 
