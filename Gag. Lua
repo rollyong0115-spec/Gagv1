@@ -299,6 +299,160 @@ addToggle("antiAFK", "Anti-AFK", "Opt-in idle input protection")
 
 local dashboard = hint("Status: Ready\nBag: unknown | Fruit requests: 0", 48)
 local eventStatus = hint("Anubis: Stopped", 34)
+
+-- Read-only event scanner: observes UI text and tool/inventory display changes.
+section("DIAGNOSTICS")
+local scanStatus = hint("Scanner: stopped | No snapshots yet", 34)
+local scanReport = {}
+local scanRunning = false
+local lastScanSignature = nil
+local scanSnapshotCount = 0
+local scanMaxEntries = 120
+local scanMaxReportChars = 14000
+
+local function safeText(value, limit)
+    value = tostring(value or "")
+    value = value:gsub("[%c]", " ")
+    if #value > (limit or 180) then
+        value = value:sub(1, limit or 180) .. "..."
+    end
+    return value
+end
+
+local function objectPath(object)
+    local parts = {}
+    local node = object
+    for _ = 1, 6 do
+        if not node then break end
+        table.insert(parts, 1, node.Name)
+        node = node.Parent
+    end
+    return table.concat(parts, "/")
+end
+
+local function takeScanSnapshot(reason)
+    if not state.alive then return end
+    local entries = {}
+    local function addEntry(value)
+        if #entries < scanMaxEntries and value and value ~= "" then
+            table.insert(entries, value)
+        end
+    end
+
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+            local visible = true
+            pcall(function() visible = object.Visible end)
+            local value = safeText(object.Text, 160)
+            if visible and value ~= "" then
+                addEntry("UI | " .. objectPath(object) .. " | " .. value)
+            end
+        end
+    end
+
+    local backpack = player:FindFirstChildOfClass("Backpack")
+    if backpack then
+        for _, tool in ipairs(backpack:GetChildren()) do
+            if tool:IsA("Tool") then
+                addEntry("BACKPACK | " .. safeText(tool.Name, 100) .. " | " .. safeText(tool:GetAttribute("Quantity") or "", 30))
+            end
+        end
+    end
+    local character = player.Character
+    if character then
+        for _, tool in ipairs(character:GetChildren()) do
+            if tool:IsA("Tool") then
+                addEntry("EQUIPPED | " .. safeText(tool.Name, 100))
+            end
+        end
+    end
+
+    table.sort(entries)
+    local signature = table.concat(entries, "\n")
+    scanSnapshotCount += 1
+    local timestamp = os.date("%H:%M:%S")
+    local header = string.format("\n=== SNAPSHOT %d | %s | %s ===\n", scanSnapshotCount, timestamp, safeText(reason, 60))
+    local body = table.concat(entries, "\n")
+    local delta = ""
+    if lastScanSignature then
+        local oldSet, newSet = {}, {}
+        for line in string.gmatch(lastScanSignature, "[^\n]+") do oldSet[line] = true end
+        for line in string.gmatch(signature, "[^\n]+") do newSet[line] = true end
+        local changes = {}
+        for line in pairs(newSet) do
+            if not oldSet[line] then table.insert(changes, "+ " .. line) end
+        end
+        for line in pairs(oldSet) do
+            if not newSet[line] then table.insert(changes, "- " .. line) end
+        end
+        table.sort(changes)
+        if #changes > 0 then
+            delta = "\nCHANGES SINCE PREVIOUS SNAPSHOT:\n" .. table.concat(changes, "\n")
+        else
+            delta = "\nNo visible UI/tool changes since previous snapshot."
+        end
+    else
+        delta = "\nBaseline snapshot. Take another after collecting or selling to compare."
+    end
+
+    table.insert(scanReport, header .. body .. delta)
+    lastScanSignature = signature
+    local combined = table.concat(scanReport, "\n")
+    while #combined > scanMaxReportChars and #scanReport > 1 do
+        table.remove(scanReport, 1)
+        combined = table.concat(scanReport, "\n")
+    end
+    scanStatus.Text = string.format("Scanner: %s | Snapshots: %d | UI entries: %d", scanRunning and "monitoring" or "ready", scanSnapshotCount, #entries)
+    log("Scanner snapshot " .. scanSnapshotCount .. " captured (" .. #entries .. " entries).")
+end
+
+local scanRow = make("Frame", {
+    Size = UDim2.new(1, -5, 0, 32),
+    BackgroundTransparency = 1,
+}, content)
+local startScanButton = button(scanRow, "START", UDim2.fromOffset(0, 0), UDim2.new(0.32, -3, 1, 0), colors.accent)
+local captureScanButton = button(scanRow, "SNAPSHOT", UDim2.new(0.34, 0, 0, 0), UDim2.new(0.32, -3, 1, 0))
+local stopScanButton = button(scanRow, "STOP", UDim2.new(0.68, 0, 0, 0), UDim2.new(0.32, -3, 1, 0), colors.red)
+local copyScanButton = button(content, "COPY SCAN REPORT", UDim2.fromOffset(0, 0), UDim2.new(1, -5, 0, 29), colors.tile)
+
+connect(startScanButton.MouseButton1Click, function()
+    if scanRunning then return end
+    scanRunning = true
+    takeScanSnapshot("monitoring started")
+    log("Read-only scanner monitoring started.")
+end)
+connect(captureScanButton.MouseButton1Click, function()
+    takeScanSnapshot("manual snapshot")
+end)
+connect(stopScanButton.MouseButton1Click, function()
+    scanRunning = false
+    scanStatus.Text = "Scanner: stopped | Snapshots: " .. scanSnapshotCount
+    log("Scanner monitoring stopped.")
+end)
+connect(copyScanButton.MouseButton1Click, function()
+    local report = table.concat(scanReport, "\n")
+    if report == "" then
+        log("No scan report yet. Capture a snapshot first.")
+        return
+    end
+    local copied = false
+    for _, name in ipairs({"setclipboard", "toclipboard"}) do
+        local fn = env[name]
+        if type(fn) == "function" then
+            local ok = pcall(fn, report)
+            if ok then copied = true break end
+        end
+    end
+    if copied then
+        log("Scan report copied to clipboard.")
+    else
+        warn("[GAG Christmas Hub] Clipboard API unavailable. Scan report follows:")
+        print(report)
+        log("Clipboard unavailable; report printed to executor output.")
+    end
+end)
+
+hint("Read-only: captures visible UI text and Backpack/Equipped tool names. Take a baseline, collect/sell, then capture again. Hidden server data is not accessible.", 48)
 hint("Safety: all toggles OFF at startup. Paid restart is not enabled in this event edition.", 43)
 
 local footer = make("Frame", {
@@ -687,6 +841,10 @@ log("Christmas Event Hub loaded. All toggles are OFF.")
 task.spawn(function()
     while state.alive and gui.Parent do
         local now = os.clock()
+        if scanRunning and now - (state.lastScan or 0) >= 3 then
+            state.lastScan = now
+            takeScanSnapshot("automatic monitor")
+        end
         local current, maximum = getInventory()
         if current and maximum and maximum > 0 then
             state.count = current
