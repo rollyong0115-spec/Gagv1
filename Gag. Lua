@@ -339,8 +339,22 @@ local function takeScanSnapshot(reason)
         end
     end
 
+    local function isIgnoredEventUI(object)
+        local current = object
+        while current and current ~= playerGui do
+            -- Honey Coin Shop belongs to a separate plot/event; keep it out
+            -- of this Christmas-event diagnostic report.
+            if current.Name == "HoneyCoinShopEventShop_UI" then
+                return true
+            end
+            current = current.Parent
+        end
+        return false
+    end
+
     for _, object in ipairs(playerGui:GetDescendants()) do
-        if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+        if not isIgnoredEventUI(object)
+            and (object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox")) then
             local visible = true
             pcall(function() visible = object.Visible end)
             local value = safeText(object.Text, 160)
