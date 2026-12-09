@@ -157,6 +157,56 @@ local function scan()
         table.insert(lines, "Open the Jingle Bells tab and make sure the three item cards are visible.")
     end
 
+
+    table.insert(lines, "")
+    table.insert(lines, "=== CHRISTMAS SHOP CARD DETAILS ===")
+    local eventRoot = playerGui:FindFirstChild("Events")
+    local christmasRoot = eventRoot and eventRoot:FindFirstChild("Christmas2026Event")
+    local shopGui = christmasRoot and christmasRoot:FindFirstChild("Christmas2026EventShop_UI")
+    local scroll = shopGui and shopGui:FindFirstChild("Frame")
+    scroll = scroll and scroll:FindFirstChild("ScrollingFrame")
+    if not scroll then
+        table.insert(lines, "Christmas2026EventShop_UI/Frame/ScrollingFrame not found. Open the Jingle Bells shop tab.")
+    else
+        local cardCount = 0
+        for _, card in ipairs(scroll:GetChildren()) do
+            local cardName = string.lower(card.Name)
+            if TARGETS[cardName] then
+                cardCount += 1
+                table.insert(lines, "CARD | " .. card.Name .. " | " .. card.ClassName .. " | " .. pathOf(card))
+                local count = 0
+                for _, child in ipairs(card:GetDescendants()) do
+                    if count >= 180 then break end
+                    count += 1
+                    local parts = {"NODE", pathOf(child), child.ClassName}
+                    if child:IsA("TextLabel") or child:IsA("TextButton") or child:IsA("TextBox") then
+                        table.insert(parts, "Text=" .. safeText(child.Text))
+                        table.insert(parts, "Visible=" .. tostring(child.Visible))
+                    elseif child:IsA("GuiObject") then
+                        table.insert(parts, "Visible=" .. tostring(child.Visible))
+                    end
+                    if child:IsA("ImageLabel") or child:IsA("ImageButton") then
+                        table.insert(parts, "Image=" .. safeText(child.Image))
+                    end
+                    if child:IsA("ValueBase") then
+                        table.insert(parts, "Value=" .. safeText(child.Value))
+                    end
+                    local attrs = child:GetAttributes()
+                    for key, value in pairs(attrs) do
+                        table.insert(parts, "Attr." .. tostring(key) .. "=" .. safeText(value))
+                    end
+                    table.insert(lines, table.concat(parts, " | "))
+                end
+            end
+        end
+        if cardCount == 0 then
+            table.insert(lines, "No target-named item cards found as direct children of the event shop ScrollingFrame.")
+        end
+    end
+
+    table.insert(lines, "")
+    table.insert(lines, "=== END CHRISTMAS SHOP CARD DETAILS ===")
+
     table.insert(lines, "")
     table.insert(lines, "=== RELEVANT REPLICATEDSTORAGE OBJECT NAMES (READ-ONLY) ===")
     local gameEvents = RS:FindFirstChild("GameEvents")
