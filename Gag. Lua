@@ -232,12 +232,12 @@ local function hint(text, height)
     return label
 end
 
-local function addToggle(key, title, description)
+local function addToggle(key, title, description, parent)
     local row = make("Frame", {
         Size = UDim2.new(1, -5, 0, 45),
         BackgroundColor3 = colors.panel,
         BorderSizePixel = 0,
-    }, content)
+    }, parent or content)
     round(row, 8)
 
     make("TextLabel", {
@@ -286,6 +286,37 @@ local function addToggle(key, title, description)
 end
 
 section("CHRISTMAS EVENT")
+
+-- Compact, collapsible Jingle Bells shop controls.
+local christmasShopHeader = button(
+    content,
+    "JINGLE BELLS SHOP  [+]",
+    UDim2.fromOffset(0, 0),
+    UDim2.new(1, -5, 0, 30),
+    colors.panel
+)
+christmasShopHeader.TextXAlignment = Enum.TextXAlignment.Left
+christmasShopHeader.TextSize = 10
+local christmasShopPanel = make("Frame", {
+    Size = UDim2.new(1, -5, 0, 0),
+    AutomaticSize = Enum.AutomaticSize.Y,
+    BackgroundTransparency = 1,
+    Visible = false,
+}, content)
+make("UIListLayout", {
+    Padding = UDim.new(0, 5),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, christmasShopPanel)
+connect(christmasShopHeader.MouseButton1Click, function()
+    christmasShopPanel.Visible = not christmasShopPanel.Visible
+    christmasShopHeader.Text = christmasShopPanel.Visible
+        and "JINGLE BELLS SHOP  [-]"
+        or "JINGLE BELLS SHOP  [+]"
+end)
+addToggle("jingleGlacier", "Buy Glacier Egg", "120 Jingle Bells | stock checked", christmasShopPanel)
+addToggle("jingleSeedPack", "Buy Festive Wrapped Seed Pack", "35 Jingle Bells | stock checked", christmasShopPanel)
+addToggle("jingleCrate", "Buy Wrapped Crate", "80 Jingle Bells | stock checked", christmasShopPanel)
+
 addToggle("allRipe", "Auto Collect All Ripe Fruits", "Collects ripe fruit without Anubis trait filtering")
 addToggle("anubis", "Auto Anubis", "Trait-based collection and event submission")
 addToggle("smart", "Smart Collect Pause", "Pause at 10 free slots; resume at 30 free slots")
@@ -840,6 +871,48 @@ local function runShop(kind)
     if requests > 0 then log("Shop " .. kind .. ": " .. requests .. " request(s).") end
 end
 
+-- Buys only the three explicitly selected Jingle Bells items.
+-- The live shop card must show positive stock and its in-stock button.
+local lastChristmasBuy = {}
+local christmasShopItems = {
+    {key = "jingleGlacier", name = "Glacier Egg"},
+    {key = "jingleSeedPack", name = "Festive Wrapped Seed Pack"},
+    {key = "jingleCrate", name = "Wrapped Crate"},
+}
+
+local function runChristmasShopItem(item, now)
+    if not state.switches[item.key] then return end
+    if now - (lastChristmasBuy[item.name] or 0) < 60 then return end
+
+    local eventFolder = playerGui:FindFirstChild("Events")
+    local event2026 = eventFolder and eventFolder:FindFirstChild("Christmas2026Event")
+    local shop = event2026 and event2026:FindFirstChild("Christmas2026EventShop_UI")
+    local frame = shop and shop:FindFirstChild("Frame")
+    local scrolling = frame and frame:FindFirstChild("ScrollingFrame")
+    local card = scrolling and scrolling:FindFirstChild(item.name)
+    if not card then return end
+
+    local mainFrame = card:FindFirstChild("Main_Frame")
+    local stockText = mainFrame and mainFrame:FindFirstChild("Stock_Text")
+    local buyFrame = card:FindFirstChild("Frame")
+    local shecklesBuy = buyFrame and buyFrame:FindFirstChild("Sheckles_Buy")
+    local inStock = shecklesBuy and shecklesBuy:FindFirstChild("In_Stock")
+    local noStock = shecklesBuy and shecklesBuy:FindFirstChild("No_Stock")
+
+    if not stockAvailable(stockText) or not inStock or not inStock.Visible then
+        return
+    end
+    if noStock and noStock.Visible then return end
+
+    lastChristmasBuy[item.name] = now
+    local ok = fireRemote("BuyEventShopStock", item.name, "Jingle Bells Shop")
+    if ok then
+        log("Jingle Bells purchase requested: " .. item.name .. ".")
+    else
+        log("Jingle Bells purchase request failed: " .. item.name .. ".")
+    end
+end
+
 connect(player.Idled, function()
     if not state.alive or not state.switches.antiAFK then return end
     state.afkCount += 1
@@ -889,6 +962,9 @@ task.spawn(function()
                 if state.switches[kind] then
                     runShop(kind)
                 end
+            end
+            for _, item in ipairs(christmasShopItems) do
+                runChristmasShopItem(item, now)
             end
         end
 
