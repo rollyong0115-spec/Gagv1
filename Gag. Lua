@@ -843,30 +843,58 @@ local function stockAvailable(stock)
     return number ~= nil and tonumber(number) > 0
 end
 
-local function runShop(kind)
+-- Cache shop stock labels so each pass does not rescan every GUI descendant.
+local normalShopCache = {}
+local lastNormalShopBuy = {}
+local NORMAL_SHOP_CACHE_REFRESH = 10
+local NORMAL_SHOP_ITEM_COOLDOWN = 5
+
+local function runShop(kind, now)
     local rootName = kind == "seeds" and "Seed_Shop"
         or (kind == "gear" and "Gear_Shop" or "PetEggShop")
     local root = playerGui:FindFirstChild(rootName)
-    if not root then return end
+    if not root then
+        normalShopCache[kind] = nil
+        return
+    end
+
+    local cache = normalShopCache[kind]
+    if not cache or cache.root ~= root or now - cache.refreshedAt >= NORMAL_SHOP_CACHE_REFRESH then
+        local labels = {}
+        for _, object in ipairs(root:GetDescendants()) do
+            if object.Name == "Stock_Text" and object:IsA("TextLabel") then
+                local frame = object.Parent and object.Parent.Parent
+                local itemName = frame and frame.Name
+                if itemName and itemName ~= "" and itemName ~= "ScrollingFrame" then
+                    labels[#labels + 1] = {stock = object, itemName = itemName}
+                end
+            end
+        end
+        cache = {root = root, refreshedAt = now, labels = labels}
+        normalShopCache[kind] = cache
+    end
 
     local requests = 0
-    for _, object in ipairs(root:GetDescendants()) do
-        if object.Name == "Stock_Text" and stockAvailable(object) then
-            local frame = object.Parent and object.Parent.Parent
-            local itemName = frame and frame.Name
-            if itemName and itemName ~= "" and itemName ~= "ScrollingFrame" then
-                local ok = false
-                if kind == "seeds" then
-                    ok = fireRemote("BuySeedStock", "Shop", itemName)
-                elseif kind == "gear" then
-                    ok = fireRemote("BuyGearStock", itemName)
-                else
-                    ok = fireRemote("BuyPetEgg", itemName)
-                end
-                if ok then requests += 1 end
+    for _, entry in ipairs(cache.labels) do
+        local stock = entry.stock
+        local itemName = entry.itemName
+        local key = kind .. ":" .. itemName
+        if stock.Parent and stockAvailable(stock)
+            and now - (lastNormalShopBuy[key] or 0) >= NORMAL_SHOP_ITEM_COOLDOWN then
+            local ok = false
+            if kind == "seeds" then
+                ok = fireRemote("BuySeedStock", "Shop", itemName)
+            elseif kind == "gear" then
+                ok = fireRemote("BuyGearStock", itemName)
+            else
+                ok = fireRemote("BuyPetEgg", itemName)
             end
-            if requests >= 8 then break end
+            if ok then
+                requests += 1
+                lastNormalShopBuy[key] = now
+            end
         end
+        if requests >= 8 then break end
     end
     if requests > 0 then log("Shop " .. kind .. ": " .. requests .. " request(s).") end
 end
@@ -956,11 +984,11 @@ task.spawn(function()
             end
         end
 
-        if now - state.lastShop >= 15 then
+        if now - state.lastShop >= 3 then
             state.lastShop = now
             for _, kind in ipairs({"seeds", "gear", "eggs"}) do
                 if state.switches[kind] then
-                    runShop(kind)
+                    runShop(kind, now)
                 end
             end
             for _, item in ipairs(christmasShopItems) do
