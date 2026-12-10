@@ -1,56 +1,58 @@
--- GAG UNIVERSAL EVENT & MISSION SCANNER
--- Reusable, read-only diagnostic for Grow a Garden.
--- Scans loaded client UI, event/mission text, inventory names, and replicated object names.
--- It DOES NOT fire remotes, purchase items, collect crops, submit quests, or change game state.
--- Run from the executor. Press SCAN after opening the event/mission UI.
--- After each game update or event change, run this same file again.
+-- GAG WEEKLY UPDATE / CHRISTMAS EVENT SCANNER
+-- Focused, read-only scanner for the currently loaded Christmas 2026 update UI.
+-- Distinguishes visible UI from hidden leftovers and explicit ended/claimed states.
+-- It does NOT fire remotes, invoke functions, buy, collect, submit, or mutate game state.
+-- Run after opening the current event panels. Press SCAN again after switching panels.
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
 local player = Players.LocalPlayer
-if not player then
-    warn("[GAG Scanner] LocalPlayer unavailable.")
-    return
-end
-
+if not player then warn("[GAG Weekly Scanner] LocalPlayer unavailable."); return end
 local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 10)
-if not playerGui then
-    warn("[GAG Scanner] PlayerGui unavailable.")
-    return
-end
+if not playerGui then warn("[GAG Weekly Scanner] PlayerGui unavailable."); return end
 
-local GUI_NAME = "GAG_Universal_Event_Mission_Scanner"
-local previous = playerGui:FindFirstChild(GUI_NAME)
-if previous then previous:Destroy() end
+local GUI_NAME = "GAG_Weekly_Update_Scanner"
+local old = playerGui:FindFirstChild(GUI_NAME)
+if old then old:Destroy() end
 
-local KEYWORDS = {
-    "event", "quest", "mission", "objective", "task", "challenge",
-    "reward", "claim", "progress", "calendar", "shop", "stock",
-    "seed", "egg", "crate", "gift", "submit", "donate", "deliver",
-    "collect", "harvest", "plant", "trade", "sell", "winter",
-    "christmas", "halloween", "easter", "summer", "honey", "bee",
-    "anubis", "fairy", "admin", "mutation"
+local TARGETS = {
+    "christmas", "christmas2026", "jingle", "bell", "advent", "elf",
+    "festive", "north star", "nutcracker", "frostspice", "incubator",
+    "wrapped", "glacier", "snowy", "winter", "gift", "present"
 }
-
-local function safeString(value)
-    local ok, result = pcall(tostring, value)
-    return ok and result or "<unreadable>"
-end
-
-local function containsKeyword(value)
-    local lower = string.lower(safeString(value))
-    for _, word in ipairs(KEYWORDS) do
-        if string.find(lower, word, 1, true) then
-            return word
-        end
+local MISSION_WORDS = {
+    "quest", "mission", "objective", "task", "progress", "complete",
+    "claim", "reward", "submit", "deliver", "collect", "harvest", "plant"
+}
+local SHOP_WORDS = {
+    "shop", "stock", "buy", "price", "cost", "sold out", "robux", "seed", "egg", "crate"
+}
+local function lower(v) return string.lower(tostring(v or "")) end
+local function hasAny(s, words)
+    s = lower(s)
+    for _, w in ipairs(words) do
+        if string.find(s, w, 1, true) then return w end
     end
     return nil
 end
-
-local function getPath(obj)
-    local ok, path = pcall(function() return obj:GetFullName() end)
-    return ok and path or obj.Name
+local function pathOf(obj)
+    local ok, v = pcall(function() return obj:GetFullName() end)
+    return ok and v or obj.Name
+end
+local function isVisible(obj)
+    local node = obj
+    while node and node ~= playerGui do
+        if node:IsA("GuiObject") and not node.Visible then return false end
+        if node:IsA("ScreenGui") and not node.Enabled then return false end
+        node = node.Parent
+    end
+    return true
+end
+local function getText(obj)
+    if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+        local ok, v = pcall(function() return obj.Text end)
+        if ok then return tostring(v) end
+    end
+    return ""
 end
 
 local gui = Instance.new("ScreenGui")
@@ -62,9 +64,8 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
 
 local frame = Instance.new("Frame")
-frame.Name = "Main"
-frame.Size = UDim2.new(0, 390, 0, 430)
-frame.Position = UDim2.new(0.5, -195, 0.5, -215)
+frame.Size = UDim2.new(0, 410, 0, 440)
+frame.Position = UDim2.new(0.5, -205, 0.5, -220)
 frame.BackgroundColor3 = Color3.fromRGB(22, 25, 34)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -72,34 +73,34 @@ frame.Parent = gui
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -16, 0, 34)
+title.Size = UDim2.new(1, -16, 0, 32)
 title.Position = UDim2.fromOffset(8, 5)
 title.BackgroundTransparency = 1
 title.Font = Enum.Font.GothamBold
 title.TextSize = 15
 title.TextColor3 = Color3.fromRGB(245, 245, 255)
 title.TextXAlignment = Enum.TextXAlignment.Left
-title.Text = "GAG UNIVERSAL EVENT SCANNER"
+title.Text = "GAG WEEKLY UPDATE SCANNER"
 title.Parent = frame
 
 local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -16, 0, 30)
-status.Position = UDim2.fromOffset(8, 39)
+status.Size = UDim2.new(1, -16, 0, 32)
+status.Position = UDim2.fromOffset(8, 37)
 status.BackgroundTransparency = 1
 status.Font = Enum.Font.Gotham
 status.TextSize = 11
 status.TextColor3 = Color3.fromRGB(190, 205, 220)
-status.TextXAlignment = Enum.TextXAlignment.Left
 status.TextWrapped = true
-status.Text = "Read-only scanner ready. Open an event or mission, then press SCAN."
+status.TextXAlignment = Enum.TextXAlignment.Left
+status.Text = "Open the current Christmas event panel, then press SCAN."
 status.Parent = frame
 
-local function makeButton(name, label, x, width)
+local function button(name, label, x, width, color)
     local b = Instance.new("TextButton")
     b.Name = name
-    b.Size = UDim2.new(0, width, 0, 30)
+    b.Size = UDim2.fromOffset(width, 30)
     b.Position = UDim2.fromOffset(x, 72)
-    b.BackgroundColor3 = Color3.fromRGB(55, 75, 110)
+    b.BackgroundColor3 = color or Color3.fromRGB(55, 75, 110)
     b.BorderSizePixel = 0
     b.Font = Enum.Font.GothamBold
     b.TextSize = 12
@@ -109,11 +110,9 @@ local function makeButton(name, label, x, width)
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
     return b
 end
-
-local scanButton = makeButton("Scan", "SCAN", 8, 82)
-local copyButton = makeButton("Copy", "COPY REPORT", 96, 112)
-local closeButton = makeButton("Close", "CLOSE", 320, 62)
-closeButton.BackgroundColor3 = Color3.fromRGB(125, 55, 65)
+local scanButton = button("Scan", "SCAN", 8, 82)
+local copyButton = button("Copy", "COPY REPORT", 96, 112)
+local closeButton = button("Close", "CLOSE", 338, 64, Color3.fromRGB(125, 55, 65))
 
 local output = Instance.new("TextBox")
 output.Name = "Report"
@@ -130,17 +129,14 @@ output.Font = Enum.Font.Code
 output.TextSize = 11
 output.TextColor3 = Color3.fromRGB(220, 230, 240)
 output.TextWrapped = false
-output.Text = "Press SCAN to inspect the currently loaded event and mission information."
+output.Text = "Press SCAN to inspect the current weekly event."
 output.Parent = frame
 Instance.new("UICorner", output).CornerRadius = UDim.new(0, 6)
 
--- Basic drag support for desktop and touch.
-local dragging, dragStart, startPosition
+local dragging, dragStart, startPos
 title.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        startPosition = frame.Position
+        dragging, dragStart, startPos = true, input.Position, frame.Position
         input.Changed:Connect(function()
             if input.UserInputState == Enum.UserInputState.End then dragging = false end
         end)
@@ -148,153 +144,149 @@ title.InputBegan:Connect(function(input)
 end)
 game:GetService("UserInputService").InputChanged:Connect(function(input)
     if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local delta = input.Position - dragStart
-        frame.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X,
-            startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
+        local d = input.Position - dragStart
+        frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end
 end)
 
 local lastReport = ""
-
 local function scan()
-    status.Text = "Scanning loaded client data..."
-    local lines = {}
-    local counts = {ui = 0, storage = 0, world = 0, remotes = 0, inventory = 0}
-    local seen = {}
-    local maxLines = 900
-
-    local function add(section, message)
-        if #lines >= maxLines then return end
-        local line = "[" .. section .. "] " .. safeString(message)
-        if not seen[line] then
-            seen[line] = true
-            table.insert(lines, line)
-        end
+    status.Text = "Scanning visible weekly event UI..."
+    local lines, seen = {}, {}
+    local counts = {active = 0, leftover = 0, uncertain = 0, mission = 0, shop = 0}
+    local function add(s)
+        if #lines < 520 and not seen[s] then seen[s] = true; table.insert(lines, s) end
     end
+    add("GAG WEEKLY UPDATE SCAN")
+    add("Player: " .. player.Name .. " | Time: " .. os.date("%Y-%m-%d %H:%M:%S"))
+    add("MODE: READ-ONLY. No remote is fired or invoked.")
+    add("STATUS RULE: ACTIVE = visible current-event UI evidence; LEFTOVER = hidden or explicitly ended; UNCERTAIN = name exists without clear live evidence.")
+    add("")
 
-    add("INFO", "GAG Universal Event & Mission Scanner")
-    add("INFO", "Player: " .. player.Name)
-    add("INFO", "Time: " .. os.date("%Y-%m-%d %H:%M:%S"))
-    add("INFO", "Read-only scan. No remotes are invoked.")
-
-    -- A) PlayerGui: capture event/mission-related UI names and text.
-    add("SECTION", "PLAYER GUI / EVENT, QUEST, MISSION, OBJECTIVE, REWARD AND SHOP UI")
+    local roots = {}
     for _, obj in ipairs(playerGui:GetDescendants()) do
-        local matchedName = containsKeyword(obj.Name)
-        local text = ""
-        if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
-            text = safeString(obj.Text)
-        end
-        local matchedText = containsKeyword(text)
-        local progressText = string.find(text, "%d+%s*/%s*%d+") ~= nil
-            or string.find(string.lower(text), "complete", 1, true) ~= nil
-            or string.find(string.lower(text), "claim", 1, true) ~= nil
-        if matchedName or matchedText or progressText then
-            counts.ui += 1
-            local visible = "n/a"
-            pcall(function()
-                if obj:IsA("GuiObject") then visible = safeString(obj.Visible) end
-            end)
-            add("UI", getPath(obj) .. " | " .. obj.ClassName .. " | Visible=" .. visible)
-            if text ~= "" then add("TEXT", getPath(obj) .. " | " .. text) end
+        if obj:IsA("ScreenGui") and hasAny(obj.Name, TARGETS) then
+            table.insert(roots, obj)
         end
     end
-    if counts.ui == 0 then add("UI", "No keyword matches in currently loaded PlayerGui. Open the event panel and scan again.") end
-
-    -- B) ReplicatedStorage: names and classes only; never execute ModuleScripts.
-    add("SECTION", "REPLICATED STORAGE / EVENT ASSETS AND REMOTE NAMES")
-    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
-        local match = containsKeyword(obj.Name)
-        if match then
-            counts.storage += 1
-            add("STORAGE", getPath(obj) .. " | " .. obj.ClassName)
+    -- Also include nested event roots that may not be ScreenGuis.
+    for _, obj in ipairs(playerGui:GetDescendants()) do
+        if obj.Parent == playerGui and hasAny(obj.Name, TARGETS) and not obj:IsA("ScreenGui") then
+            table.insert(roots, obj)
         end
-        if (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) then
-            local lower = string.lower(obj.Name)
-            if containsKeyword(lower) then
-                counts.remotes += 1
-                add("REMOTE NAME ONLY", getPath(obj) .. " | " .. obj.ClassName)
+    end
+
+    local rootSeen = {}
+    add("[SECTION] CHRISTMAS / WEEKLY UPDATE PANELS")
+    if #roots == 0 then add("[UNCERTAIN] No Christmas/festive panel root found in PlayerGui. Open the event UI and scan again.") end
+    for _, root in ipairs(roots) do
+        if not rootSeen[root] then
+            rootSeen[root] = true
+            local visible = isVisible(root)
+            local statusTag = visible and "ACTIVE CANDIDATE" or "OLD / LEFTOVER (HIDDEN)"
+            local localTexts = {}
+            for _, d in ipairs(root:GetDescendants()) do
+                local t = getText(d)
+                if t ~= "" then
+                    table.insert(localTexts, t)
+                    if #localTexts >= 100 then break end
+                end
+            end
+            local joined = lower(table.concat(localTexts, " | "))
+            local ended = string.find(joined, "event ended", 1, true)
+                or string.find(joined, "ended!", 1, true)
+                or string.find(joined, "event has ended", 1, true)
+            local hasLiveAction = string.find(joined, "buy", 1, true)
+                or string.find(joined, "claim", 1, true)
+                or string.find(joined, "submit", 1, true)
+                or string.find(joined, "available", 1, true)
+                or string.find(joined, "stock", 1, true)
+            if ended then
+                statusTag = "OLD / ENDED"
+                counts.leftover += 1
+            elseif not visible then
+                counts.leftover += 1
+            elseif hasLiveAction then
+                statusTag = "ACTIVE CANDIDATE"
+                counts.active += 1
+            else
+                statusTag = "UNCERTAIN"
+                counts.uncertain += 1
+            end
+            add("[" .. statusTag .. "] " .. pathOf(root) .. " | " .. root.ClassName)
+            -- Only print useful text, not every repeated UI button name.
+            local emitted = 0
+            for _, d in ipairs(root:GetDescendants()) do
+                local t = getText(d)
+                if t ~= "" then
+                    local relevant = hasAny(t, TARGETS) or hasAny(t, MISSION_WORDS) or hasAny(t, SHOP_WORDS)
+                        or string.find(t, "%d+%s*/%s*%d+") ~= nil
+                        or string.find(lower(t), "sold out", 1, true)
+                    if relevant then
+                        local tag = isVisible(d) and "VISIBLE TEXT" or "HIDDEN TEXT"
+                        add("  [" .. tag .. "] " .. pathOf(d) .. " | " .. t)
+                        emitted += 1
+                        if emitted >= 35 then break end
+                    end
+                end
             end
         end
     end
-    if counts.storage == 0 then add("STORAGE", "No event-related object names found under ReplicatedStorage.") end
 
-    -- C) Workspace: only matching instance names, bounded output.
-    add("SECTION", "WORKSPACE / EVENT OR MISSION OBJECT NAMES")
-    local worldScanned = 0
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        worldScanned += 1
-        if containsKeyword(obj.Name) then
-            counts.world += 1
-            add("WORLD", getPath(obj) .. " | " .. obj.ClassName)
-        end
-        if #lines >= maxLines then break end
-    end
-    if counts.world == 0 then add("WORLD", "No event-related Workspace instance names found.") end
-
-    -- D) Inventory names: backpack and character tools.
-    add("SECTION", "PLAYER INVENTORY / TOOL NAMES")
-    local backpack = player:FindFirstChildOfClass("Backpack")
-    local function listTools(container, label)
-        if not container then return end
-        for _, child in ipairs(container:GetChildren()) do
-            if child:IsA("Tool") then
-                counts.inventory += 1
-                add("TOOL", label .. " | " .. child.Name)
+    add("")
+    add("[SECTION] CURRENT EVENT ITEMS / QUESTS / SHOP EVIDENCE")
+    for _, obj in ipairs(playerGui:GetDescendants()) do
+        local nm = lower(obj.Name)
+        local tx = lower(getText(obj))
+        local relevant = hasAny(nm, TARGETS) or hasAny(tx, TARGETS)
+        if relevant and isVisible(obj) then
+            local txt = getText(obj)
+            if txt ~= "" and (hasAny(txt, MISSION_WORDS) or hasAny(txt, SHOP_WORDS) or hasAny(txt, TARGETS)
+                or string.find(txt, "%d+%s*/%s*%d+") ~= nil) then
+                if hasAny(txt, MISSION_WORDS) then counts.mission += 1 end
+                if hasAny(txt, SHOP_WORDS) then counts.shop += 1 end
+                add("[VISIBLE EVIDENCE] " .. pathOf(obj) .. " | " .. txt)
+            elseif obj:IsA("GuiObject") then
+                add("[VISIBLE ITEM/UI] " .. pathOf(obj) .. " | " .. obj.ClassName)
             end
         end
     end
-    listTools(backpack, "Backpack")
-    listTools(player.Character, "Character")
-    if counts.inventory == 0 then add("TOOL", "No Tool instances found in Backpack or Character.") end
 
-    add("SECTION", "SCAN SUMMARY")
-    add("SUMMARY", "UI matches=" .. counts.ui .. " | Storage names=" .. counts.storage
-        .. " | Remote names=" .. counts.remotes .. " | Workspace names=" .. counts.world
-        .. " | Tools=" .. counts.inventory .. " | Workspace instances visited=" .. worldScanned)
-    add("INFO", "If a mission panel was closed during scanning, open it and press SCAN again.")
-    add("INFO", "Remote names are identifiers only; this scanner never calls them.")
+    add("")
+    add("[SECTION] SUMMARY")
+    add("Visible active candidates=" .. counts.active .. " | hidden/ended panels=" .. counts.leftover
+        .. " | uncertain panels=" .. counts.uncertain .. " | mission text hits=" .. counts.mission
+        .. " | shop text hits=" .. counts.shop)
+    add("IMPORTANT: A visible panel is only an active candidate, not proof the server accepts an action.")
+    add("No matching panel does not prove the event is removed; it may need to be opened first.")
     lastReport = table.concat(lines, "\n")
     output.Text = lastReport
-    status.Text = "Scan complete. UI " .. counts.ui .. " | storage " .. counts.storage
-        .. " | remotes " .. counts.remotes .. " | world " .. counts.world .. ". Press COPY REPORT."
+    status.Text = "Scan complete. Active candidates " .. counts.active .. " | leftover " .. counts.leftover .. " | uncertain " .. counts.uncertain
     print(lastReport)
 end
 
 scanButton.MouseButton1Click:Connect(function()
     local ok, err = pcall(scan)
-    if not ok then
-        status.Text = "Scan error: " .. safeString(err)
-        warn("[GAG Scanner] " .. safeString(err))
-    end
+    if not ok then status.Text = "Scan error: " .. tostring(err); warn("[GAG Weekly Scanner] " .. tostring(err)) end
 end)
-
 copyButton.MouseButton1Click:Connect(function()
-    if lastReport == "" then
-        status.Text = "Scan first."
-        return
-    end
-    local clipboard = nil
+    if lastReport == "" then status.Text = "Scan first."; return end
+    local clip
     pcall(function()
         if type(getgenv) == "function" then
             local env = getgenv()
-            clipboard = env.setclipboard or env.toclipboard
+            clip = env.setclipboard or env.toclipboard
         end
     end)
-    if not clipboard then
-        pcall(function() clipboard = setclipboard end)
-    end
-    if type(clipboard) == "function" then
-        local ok = pcall(clipboard, lastReport)
-        status.Text = ok and "Report copied. Paste it into chat." or "Clipboard failed. Copy from the report box or F9."
+    if not clip then pcall(function() clip = setclipboard end) end
+    if type(clip) == "function" then
+        local ok = pcall(clip, lastReport)
+        status.Text = ok and "Report copied. Paste it into chat." or "Clipboard failed. Copy from report box or F9."
     else
-        status.Text = "Clipboard API unavailable. Select/copy report text or use F9 Client output."
+        status.Text = "Clipboard unavailable. Copy report text from the box or F9."
     end
 end)
+closeButton.MouseButton1Click:Connect(function() gui:Destroy() end)
 
-closeButton.MouseButton1Click:Connect(function()
-    gui:Destroy()
-end)
-
-status.Text = "Scanner loaded. Open an event/mission panel, then press SCAN."
-print("[GAG Universal Scanner] Loaded successfully. Open event/mission UI and press SCAN.")
+status.Text = "Ready. Open the current Christmas event panel, then press SCAN."
+print("[GAG Weekly Scanner] Loaded. Read-only; open the current event UI and press SCAN.")
