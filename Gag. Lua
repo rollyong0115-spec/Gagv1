@@ -642,6 +642,235 @@ connect(copyScanButton.MouseButton1Click, function()
     end
 end)
 
+
+-- UNIVERSAL WEEKLY EVENT TRACKER (read-only)
+section("UNIVERSAL WEEKLY EVENT TRACKER")
+hint("Scans event interfaces, groups mission text by event, records progress, and compares each scan. Open an event panel before scanning for the clearest result.", 48)
+
+local eventScanStatus = hint("Event tracker: ready | No event scan yet.", 34)
+local eventReportBox = make("TextBox", {
+    Size = UDim2.new(1, -5, 0, 220),
+    BackgroundColor3 = Color3.fromRGB(12, 15, 22),
+    BorderSizePixel = 0,
+    ClearTextOnFocus = false,
+    MultiLine = true,
+    TextEditable = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    TextWrapped = false,
+    Font = Enum.Font.Code,
+    TextSize = 9,
+    TextColor3 = colors.text,
+    Text = "Press SCAN EVENTS to build an event-by-event mission report.",
+}, content)
+round(eventReportBox, 8)
+
+local eventScanPrevious = nil
+local eventScanCount = 0
+local eventScanLastReport = ""
+local eventScanWords = {
+    "event", "christmas", "festive", "advent", "jingle", "stocking",
+    "honey", "bee", "queen", "wasp", "dino", "prehistoric", "digging",
+    "lunar", "moon", "harvest", "summer", "fall", "easter", "safari",
+    "fairy", "zen", "valentine", "newyear", "anniversary", "market",
+    "beanstalk", "update", "egg hunt", "team event"
+}
+local eventMissionWords = {
+    "quest", "mission", "objective", "task", "collect", "harvest",
+    "plant", "deliver", "submit", "hatch", "compressor", "earn",
+    "trade", "power", "grow", "defeat", "waves", "pollinate",
+    "convert", "upgrade", "unlock", "feed", "complete", "discover",
+    "reward", "claim", "stock", "restock"
+}
+local function eventLower(value)
+    return string.lower(tostring(value or ""))
+end
+local function eventHasWord(value, words)
+    local lowered = eventLower(value)
+    for _, word in ipairs(words) do
+        if string.find(lowered, word, 1, true) then return true end
+    end
+    return false
+end
+local function eventIsVisible(object)
+    local node = object
+    while node and node ~= playerGui do
+        if node:IsA("GuiObject") and not node.Visible then return false end
+        if node:IsA("ScreenGui") and not node.Enabled then return false end
+        node = node.Parent
+    end
+    return true
+end
+local function eventText(object)
+    if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+        local ok, value = pcall(function() return object.Text end)
+        if ok then return tostring(value or "") end
+    end
+    return ""
+end
+local function eventRootFor(object)
+    local node = object
+    local candidate = nil
+    while node and node ~= playerGui do
+        if node.Parent == playerGui and node:IsA("ScreenGui") then
+            candidate = node
+            break
+        end
+        if node.Parent == playerGui and eventHasWord(node.Name, eventScanWords) then
+            candidate = node
+            break
+        end
+        node = node.Parent
+    end
+    return candidate
+end
+local function scanWeeklyEvents()
+    local groups = {}
+    local allObjects = playerGui:GetDescendants()
+    for _, object in ipairs(allObjects) do
+        local value = eventText(object)
+        if value ~= "" then
+            local root = eventRootFor(object)
+            if root then
+                local rootName = root.Name
+                local rootKey = root:GetFullName()
+                local relevant = eventHasWord(rootName, eventScanWords)
+                    or eventHasWord(value, eventScanWords)
+                    or eventHasWord(value, eventMissionWords)
+                    or string.find(value, "%d+%s*/%s*%d+") ~= nil
+                if relevant then
+                    local group = groups[rootKey]
+                    if not group then
+                        group = {name = rootName, root = root, lines = {}, seen = {}, visible = eventIsVisible(root), ended = false}
+                        groups[rootKey] = group
+                    end
+                    local clean = value:gsub("[%c]", " "):gsub("%s+", " ")
+                    if #clean > 180 then clean = clean:sub(1, 180) .. "..." end
+                    local low = eventLower(clean)
+                    if string.find(low, "event ended", 1, true)
+                        or string.find(low, "event has ended", 1, true)
+                        or string.find(low, "ended!", 1, true) then
+                        group.ended = true
+                    end
+                    local progress = string.find(clean, "%d+%s*/%s*%d+") ~= nil
+                    local missionLike = eventHasWord(clean, eventMissionWords)
+                    if (progress or missionLike) and not group.seen[clean] then
+                        group.seen[clean] = true
+                        table.insert(group.lines, clean)
+                    end
+                end
+            end
+        end
+    end
+
+    local names = {}
+    for key in pairs(groups) do table.insert(names, key) end
+    table.sort(names)
+    eventScanCount += 1
+    local lines = {
+        "========== GAG EVENT & MISSION TRACKER ==========",
+        "Player: " .. player.Name .. " | " .. os.date("%Y-%m-%d %H:%M:%S"),
+        "Mode: READ-ONLY | No remotes, purchases, claims, or gameplay actions.",
+        "Scan #" .. eventScanCount .. " | Event interface groups: " .. #names,
+        ""
+    }
+    local snapshot = {}
+    local visibleCount, hiddenCount, endedCount, missionCount = 0, 0, 0, 0
+    for _, key in ipairs(names) do
+        local group = groups[key]
+        local status
+        if group.ended then
+            status = "ENDED TEXT DETECTED"
+            endedCount += 1
+        elseif group.visible then
+            status = "VISIBLE CANDIDATE"
+            visibleCount += 1
+        else
+            status = "HIDDEN / LEFTOVER"
+            hiddenCount += 1
+        end
+        table.insert(lines, "[" .. status .. "] " .. group.name)
+        if #group.lines == 0 then
+            table.insert(lines, "  No clear mission/progress text found.")
+        else
+            table.sort(group.lines)
+            for _, mission in ipairs(group.lines) do
+                table.insert(lines, "  - " .. mission)
+                missionCount += 1
+                snapshot[key .. " | " .. mission] = true
+            end
+        end
+        table.insert(lines, "")
+    end
+    if #names == 0 then
+        table.insert(lines, "No matching event interface found. Open an event panel and scan again.")
+    end
+
+    local added, removed = {}, {}
+    if eventScanPrevious then
+        for item in pairs(snapshot) do
+            if not eventScanPrevious[item] then table.insert(added, item) end
+        end
+        for item in pairs(eventScanPrevious) do
+            if not snapshot[item] then table.insert(removed, item) end
+        end
+        table.sort(added)
+        table.sort(removed)
+        table.insert(lines, "[CHANGES SINCE PREVIOUS SCAN]")
+        table.insert(lines, "New/changed mission text: " .. #added)
+        for _, item in ipairs(added) do table.insert(lines, "  + " .. item) end
+        table.insert(lines, "No longer detected: " .. #removed)
+        for _, item in ipairs(removed) do table.insert(lines, "  - " .. item) end
+    else
+        table.insert(lines, "[CHANGES]")
+        table.insert(lines, "First scan establishes the baseline. Scan again after opening panels or making progress.")
+    end
+    eventScanPrevious = snapshot
+    table.insert(lines, "")
+    table.insert(lines, "[SUMMARY]")
+    table.insert(lines, "Visible candidates: " .. visibleCount .. " | Hidden/leftover: " .. hiddenCount .. " | Ended text: " .. endedCount)
+    table.insert(lines, "Mission/progress lines: " .. missionCount)
+    table.insert(lines, "IMPORTANT: Visible means candidate only. Hidden UI may be leftover. Progress is observed UI text, not proof a task is currently completable.")
+    table.insert(lines, "Never infer claim state from template labels or live timers from hidden panels.")
+    table.insert(lines, "========== SCAN COMPLETE ==========")
+
+    eventScanLastReport = table.concat(lines, "\n")
+    eventReportBox.Text = eventScanLastReport
+    eventScanStatus.Text = "Scan " .. eventScanCount .. " | Visible " .. visibleCount .. " | Hidden " .. hiddenCount .. " | Ended " .. endedCount .. " | Missions " .. missionCount
+    log("Weekly event scan #" .. eventScanCount .. " complete. Read-only.")
+end
+
+local eventScanControls = make("Frame", {
+    Size = UDim2.new(1, -5, 0, 32),
+    BackgroundTransparency = 1,
+}, content)
+local eventScanButton = button(eventScanControls, "SCAN EVENTS", UDim2.fromOffset(0, 0), UDim2.new(0.49, -3, 1, 0), colors.accent)
+local eventCopyButton = button(eventScanControls, "COPY EVENT REPORT", UDim2.new(0.51, 0, 0, 0), UDim2.new(0.49, -3, 1, 0), colors.tile)
+connect(eventScanButton.MouseButton1Click, function()
+    local ok, err = pcall(scanWeeklyEvents)
+    if not ok then
+        eventScanStatus.Text = "Event scan error: " .. tostring(err)
+        warn("[GAG Event Tracker] " .. tostring(err))
+    end
+end)
+connect(eventCopyButton.MouseButton1Click, function()
+    if eventScanLastReport == "" then
+        eventScanStatus.Text = "Run SCAN EVENTS first."
+        return
+    end
+    local copied = false
+    for _, name in ipairs({"setclipboard", "toclipboard"}) do
+        local fn = env[name]
+        if type(fn) == "function" then
+            local ok = pcall(fn, eventScanLastReport)
+            if ok then copied = true break end
+        end
+    end
+    eventScanStatus.Text = copied and "Event report copied." or "Clipboard unavailable; report is selectable below."
+    if not copied then eventReportBox:CaptureFocus() end
+end)
+hint("Event labels are evidence, not server truth. A visible panel is a candidate; hidden interfaces are treated as leftovers; explicit ended text is kept separate. The scanner never fires remotes.", 50)
+
 hint("Read-only: captures visible UI text and Backpack/Equipped tool names. Take a baseline, collect/sell, then capture again. Hidden server data is not accessible.", 48)
 hint("Safety: all toggles OFF at startup. Paid restart is not enabled in this event edition.", 43)
 
