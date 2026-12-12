@@ -668,19 +668,27 @@ round(eventReportBox, 8)
 local eventScanPrevious = nil
 local eventScanCount = 0
 local eventScanLastReport = ""
-local eventScanWords = {
-    "event", "christmas", "festive", "advent", "jingle", "stocking",
-    "honey", "bee", "queen", "wasp", "dino", "prehistoric", "digging",
-    "lunar", "moon", "harvest", "summer", "fall", "easter", "safari",
-    "fairy", "zen", "valentine", "newyear", "anniversary", "market",
-    "beanstalk", "update", "egg hunt", "team event"
+
+local eventNameWords = {
+    "christmas", "festive", "advent", "jingle", "stocking",
+    "honey", "queenbee", "wasp", "bizzybee", "bee", "dino", "prehistoric",
+    "digging", "lunar", "moonlit", "harvest", "summer", "fallmarket",
+    "easter", "safari", "fairy", "zen", "valentine", "newyear",
+    "anniversary", "beanstalk", "campfire", "anubis", "halloween",
+    "winter", "spring", "jungle", "team event", "seasonpass"
 }
-local eventMissionWords = {
-    "quest", "mission", "objective", "task", "collect", "harvest",
-    "plant", "deliver", "submit", "hatch", "compressor", "earn",
-    "trade", "power", "grow", "defeat", "waves", "pollinate",
-    "convert", "upgrade", "unlock", "feed", "complete", "discover",
-    "reward", "claim", "stock", "restock"
+local missionActionWords = {
+    "collect", "harvest", "plant", "deliver", "submit", "hatch",
+    "compress", "earn", "trade", "power", "grow", "defeat",
+    "pollinate", "convert", "upgrade", "unlock", "feed", "discover",
+    "complete", "water", "craft", "catch", "win", "survive",
+    "open", "use", "give", "donate", "sell", "place", "raise"
+}
+local missionLabelWords = {"quest", "mission", "objective", "task", "progress", "requirement"}
+local excludedRootWords = {
+    "backpack", "inventory", "activepet", "petui", "trade", "hud",
+    "experience", "hotbar", "leaderboard", "settings", "notification",
+    "chat", "giftui", "tutorial", "adminpanel"
 }
 local function eventLower(value)
     return string.lower(tostring(value or ""))
@@ -692,7 +700,16 @@ local function eventHasWord(value, words)
     end
     return false
 end
-local function eventIsVisible(object)
+local function eventIsEventRoot(object, playerGui)
+    if not object or object.Parent ~= playerGui then return false end
+    local name = eventLower(object.Name)
+    if eventHasWord(name, excludedRootWords) then return false end
+    if name == "events" or name == "event" or name == "eventsfolder" then return false end
+    -- Require a specific event family name; generic "event", "quest", and "mission"
+    -- containers are intentionally not accepted as event roots.
+    return eventHasWord(name, eventNameWords)
+end
+local function eventVisible(object, playerGui)
     local node = object
     while node and node ~= playerGui do
         if node:IsA("GuiObject") and not node.Visible then return false end
@@ -701,61 +718,71 @@ local function eventIsVisible(object)
     end
     return true
 end
-local function eventText(object)
-    if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
-        local ok, value = pcall(function() return object.Text end)
-        if ok then return tostring(value or "") end
-    end
-    return ""
+local function eventCleanText(value)
+    local clean = tostring(value or ""):gsub("[%c]", " "):gsub("%s+", " ")
+    clean = clean:match("^%s*(.-)%s*$") or ""
+    if #clean > 180 then clean = clean:sub(1, 180) .. "..." end
+    return clean
 end
-local function eventRootFor(object)
-    local node = object
-    local candidate = nil
-    while node and node ~= playerGui do
-        if node.Parent == playerGui and node:IsA("ScreenGui") then
-            candidate = node
-            break
-        end
-        if node.Parent == playerGui and eventHasWord(node.Name, eventScanWords) then
-            candidate = node
-            break
-        end
-        node = node.Parent
-    end
-    return candidate
+local function eventProgress(value)
+    local current, total = tostring(value or ""):match("(%d[%d,%.]*)%s*/%s*(%d[%d,%.]*)")
+    if not current or not total then return nil end
+    local a = tonumber((current:gsub(",", "")))
+    local b = tonumber((total:gsub(",", "")))
+    if a and b then return a, b end
+    return nil
 end
+local function eventIsMission(value)
+    local low = eventLower(value)
+    if eventProgress(value) then return true end
+    local hasAction = eventHasWord(low, missionActionWords)
+    local hasLabel = eventHasWord(low, missionLabelWords)
+    -- A plain "Claim", "Reward", "Quest", "Stock", or "Shop" label is not a mission.
+    return hasAction and (hasLabel or low:match("%d") ~= nil or #low >= 18)
+end
+local function eventMissionIdentity(value)
+    local low = eventLower(value)
+    low = low:gsub("%d[%d,%.]*%s*/%s*%d[%d,%.]*", "#/#")
+    low = low:gsub("%d[%d,%.]*", "#")
+    return low
+end
+
+local eventScanPrevious = nil
+local eventScanCount = 0
+local eventScanLastReport = ""
 local function scanWeeklyEvents()
-    local groups = {}
-    local allObjects = playerGui:GetDescendants()
-    for _, object in ipairs(allObjects) do
-        local value = eventText(object)
-        if value ~= "" then
-            local root = eventRootFor(object)
-            if root then
-                local rootName = root.Name
-                local rootKey = root:GetFullName()
-                local relevant = eventHasWord(rootName, eventScanWords)
-                    or eventHasWord(value, eventScanWords)
-                    or eventHasWord(value, eventMissionWords)
-                    or string.find(value, "%d+%s*/%s*%d+") ~= nil
-                if relevant then
-                    local group = groups[rootKey]
-                    if not group then
-                        group = {name = rootName, root = root, lines = {}, seen = {}, visible = eventIsVisible(root), ended = false}
-                        groups[rootKey] = group
-                    end
-                    local clean = value:gsub("[%c]", " "):gsub("%s+", " ")
-                    if #clean > 180 then clean = clean:sub(1, 180) .. "..." end
-                    local low = eventLower(clean)
-                    if string.find(low, "event ended", 1, true)
-                        or string.find(low, "event has ended", 1, true)
-                        or string.find(low, "ended!", 1, true) then
-                        group.ended = true
-                    end
-                    local progress = string.find(clean, "%d+%s*/%s*%d+") ~= nil
-                    local missionLike = eventHasWord(clean, eventMissionWords)
-                    if (progress or missionLike) and not group.seen[clean] then
-                        group.seen[clean] = true
+    local groups, roots = {}, {}
+    for _, object in ipairs(playerGui:GetChildren()) do
+        if eventIsEventRoot(object, playerGui) then
+            roots[#roots + 1] = object
+        end
+    end
+    table.sort(roots, function(a, b) return a.Name < b.Name end)
+    for _, root in ipairs(roots) do
+        local key = root:GetFullName()
+        local group = {
+            name = root.Name, root = root, lines = {}, seen = {},
+            visible = eventVisible(root, playerGui), ended = false
+        }
+        groups[key] = group
+        for _, descendant in ipairs(root:GetDescendants()) do
+            local value = ""
+            if descendant:IsA("TextLabel") or descendant:IsA("TextButton") or descendant:IsA("TextBox") then
+                local ok, result = pcall(function() return descendant.Text end)
+                if ok then value = tostring(result or "") end
+            end
+            local clean = eventCleanText(value)
+            if clean ~= "" then
+                local low = eventLower(clean)
+                if low:find("event ended", 1, true)
+                    or low:find("event has ended", 1, true)
+                    or low:find("ended!", 1, true) then
+                    group.ended = true
+                end
+                if eventIsMission(clean) then
+                    local identity = eventMissionIdentity(clean)
+                    if not group.seen[identity] then
+                        group.seen[identity] = true
                         table.insert(group.lines, clean)
                     end
                 end
@@ -763,80 +790,74 @@ local function scanWeeklyEvents()
         end
     end
 
-    local names = {}
-    for key in pairs(groups) do table.insert(names, key) end
-    table.sort(names)
     eventScanCount += 1
     local lines = {
         "========== GAG EVENT & MISSION TRACKER ==========",
         "Player: " .. player.Name .. " | " .. os.date("%Y-%m-%d %H:%M:%S"),
         "Mode: READ-ONLY | No remotes, purchases, claims, or gameplay actions.",
-        "Scan #" .. eventScanCount .. " | Event interface groups: " .. #names,
+        "Specific event UI roots only; generic Events/HUD/inventory/trade roots are excluded.",
+        "Scan #" .. eventScanCount .. " | Specific event interface groups: " .. #roots,
         ""
     }
-    local snapshot = {}
-    local visibleCount, hiddenCount, endedCount, missionCount = 0, 0, 0, 0
-    for _, key in ipairs(names) do
-        local group = groups[key]
+    local snapshot, visibleCount, hiddenCount, endedCount, missionCount = {}, 0, 0, 0, 0
+    for _, root in ipairs(roots) do
+        local key, group = root:GetFullName(), groups[root:GetFullName()]
         local status
-        if group.ended then
-            status = "ENDED TEXT DETECTED"
-            endedCount += 1
-        elseif group.visible then
-            status = "VISIBLE CANDIDATE"
-            visibleCount += 1
-        else
-            status = "HIDDEN / LEFTOVER"
-            hiddenCount += 1
-        end
-        table.insert(lines, "[" .. status .. "] " .. group.name)
+        if group.ended then status = "ENDED TEXT DETECTED"; endedCount += 1
+        elseif group.visible then status = "VISIBLE CANDIDATE"; visibleCount += 1
+        else status = "HIDDEN / LEFTOVER"; hiddenCount += 1 end
+        table.insert(lines, "[" .. status .. "] " .. key)
         if #group.lines == 0 then
-            table.insert(lines, "  No clear mission/progress text found.")
+            table.insert(lines, "  No objective/progress lines detected.")
         else
             table.sort(group.lines)
             for _, mission in ipairs(group.lines) do
-                table.insert(lines, "  - " .. mission)
+                local current, total = eventProgress(mission)
+                local progressState = current and (current >= total and "COMPLETE TEXT" or "IN PROGRESS") or "PROGRESS UNKNOWN"
+                table.insert(lines, "  MISSION | " .. mission .. " | " .. progressState)
+                local identity = key .. " | " .. eventMissionIdentity(mission)
+                snapshot[identity] = {text = mission, current = current, total = total}
                 missionCount += 1
-                snapshot[key .. " | " .. mission] = true
             end
         end
         table.insert(lines, "")
     end
-    if #names == 0 then
-        table.insert(lines, "No matching event interface found. Open an event panel and scan again.")
-    end
 
-    local added, removed = {}, {}
+    local added, removed, progressChanges = {}, {}, {}
     if eventScanPrevious then
-        for item in pairs(snapshot) do
-            if not eventScanPrevious[item] then table.insert(added, item) end
+        for identity, item in pairs(snapshot) do
+            local old = eventScanPrevious[identity]
+            if not old then table.insert(added, item.text)
+            elseif item.current and old.current and item.current ~= old.current then
+                table.insert(progressChanges, item.text .. " | " .. tostring(old.current) .. " -> " .. tostring(item.current))
+            end
         end
-        for item in pairs(eventScanPrevious) do
-            if not snapshot[item] then table.insert(removed, item) end
+        for identity, item in pairs(eventScanPrevious) do
+            if not snapshot[identity] then table.insert(removed, item.text) end
         end
-        table.sort(added)
-        table.sort(removed)
+        table.sort(added); table.sort(removed); table.sort(progressChanges)
         table.insert(lines, "[CHANGES SINCE PREVIOUS SCAN]")
-        table.insert(lines, "New/changed mission text: " .. #added)
+        table.insert(lines, "New missions: " .. #added)
         for _, item in ipairs(added) do table.insert(lines, "  + " .. item) end
+        table.insert(lines, "Progress changes: " .. #progressChanges)
+        for _, item in ipairs(progressChanges) do table.insert(lines, "  * " .. item) end
         table.insert(lines, "No longer detected: " .. #removed)
         for _, item in ipairs(removed) do table.insert(lines, "  - " .. item) end
     else
         table.insert(lines, "[CHANGES]")
-        table.insert(lines, "First scan establishes the baseline. Scan again after opening panels or making progress.")
+        table.insert(lines, "First scan establishes the baseline. Scan again after opening a specific event panel or making progress.")
     end
     eventScanPrevious = snapshot
     table.insert(lines, "")
     table.insert(lines, "[SUMMARY]")
     table.insert(lines, "Visible candidates: " .. visibleCount .. " | Hidden/leftover: " .. hiddenCount .. " | Ended text: " .. endedCount)
     table.insert(lines, "Mission/progress lines: " .. missionCount)
-    table.insert(lines, "IMPORTANT: Visible means candidate only. Hidden UI may be leftover. Progress is observed UI text, not proof a task is currently completable.")
-    table.insert(lines, "Never infer claim state from template labels or live timers from hidden panels.")
+    table.insert(lines, "Completion is reported only when a readable numeric current/total pair is present and current >= total.")
+    table.insert(lines, "Visible is a candidate only; hidden UI may be leftover. Scanner remains read-only.")
     table.insert(lines, "========== SCAN COMPLETE ==========")
-
     eventScanLastReport = table.concat(lines, "\n")
     eventReportBox.Text = eventScanLastReport
-    eventScanStatus.Text = "Scan " .. eventScanCount .. " | Visible " .. visibleCount .. " | Hidden " .. hiddenCount .. " | Ended " .. endedCount .. " | Missions " .. missionCount
+    eventScanStatus.Text = "Scan " .. eventScanCount .. " | Roots " .. #roots .. " | Missions " .. missionCount
     log("Weekly event scan #" .. eventScanCount .. " complete. Read-only.")
 end
 
