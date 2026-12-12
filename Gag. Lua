@@ -290,7 +290,7 @@ section("CHRISTMAS EVENT")
 -- Compact, collapsible Jingle Bells shop controls.
 local christmasShopHeader = button(
     content,
-    "JINGLE BELLS SHOP  [+]",
+    "CHRISTMAS SHOPS  [+]",
     UDim2.fromOffset(0, 0),
     UDim2.new(1, -5, 0, 30),
     colors.panel
@@ -310,8 +310,8 @@ make("UIListLayout", {
 connect(christmasShopHeader.MouseButton1Click, function()
     christmasShopPanel.Visible = not christmasShopPanel.Visible
     christmasShopHeader.Text = christmasShopPanel.Visible
-        and "JINGLE BELLS SHOP  [-]"
-        or "JINGLE BELLS SHOP  [+]"
+        and "CHRISTMAS SHOPS  [-]"
+        or "CHRISTMAS SHOPS  [+]"
 end)
 addToggle("jingleGlacier", "Buy Glacier Egg", "120 Jingle Bells | stock checked", christmasShopPanel)
 addToggle("jingleSeedPack", "Buy Festive Wrapped Seed Pack", "35 Jingle Bells | stock checked", christmasShopPanel)
@@ -758,7 +758,7 @@ connect(plantClearButton.MouseButton1Click, function()
     refreshPlantRows()
 end)
 
-addToggle("selectedPlants", "Auto Collect Selected Plants", "Collects ripe fruit only from selected plants")
+addToggle("selectedPlants", "Auto Collect Selected Plants", "Collects ripe fruit only from selected plants; does not uproot crops")
 
 local function collectAllRipe(now, selectedOnly)
     local previousCollect = selectedOnly and (state.lastSelectedCollect or 0) or state.lastCollect
