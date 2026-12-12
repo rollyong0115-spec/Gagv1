@@ -223,6 +223,7 @@ end
 
 local scanButton = makeButton("Scan", "SCAN", 8, 75)
 local copyButton = makeButton("Copy", "COPY REPORT", 90, 112)
+local clearButton = makeButton("Clear", "CLEAR", 214, 75, Color3.fromRGB(125, 55, 65))
 local closeButton = makeButton("Close", "CLOSE", 420, 70, Color3.fromRGB(125, 55, 65))
 
 local output = Instance.new("TextBox")
@@ -339,6 +340,52 @@ local function scan()
         end
     end
 
+    -- General quest/task evidence is reported separately from event-root missions.
+    local questEvidence, questSeen = {}, {}
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+            local path = safePath(object)
+            local lowPath = lower(path)
+            local inQuestBranch =
+                lowPath:find("quest", 1, true) or
+                lowPath:find("tasks", 1, true) or
+                lowPath:find("bonus", 1, true) or
+                lowPath:find("seasonpass", 1, true)
+            if inQuestBranch then
+                local clean = eventCleanText(textOf(object))
+                if clean ~= "" and eventIsMission(clean) then
+                    local identity = path .. "|" .. eventMissionIdentity(clean)
+                    if not questSeen[identity] then
+                        questSeen[identity] = true
+                        local progressText = "PROGRESS UNKNOWN"
+                        local segment = object.Parent
+                        if segment then
+                            for _, sibling in ipairs(segment:GetDescendants()) do
+                                local current, total = eventProgress(textOf(sibling))
+                                if current and total then
+                                    progressText = tostring(current) .. "/" .. tostring(total)
+                                    break
+                                end
+                            end
+                        end
+                        questEvidence[#questEvidence + 1] = {
+                            path=path, text=clean, progress=progressText,
+                            visible=visible(object)
+                        }
+                    end
+                end
+            end
+        end
+    end
+    table.sort(questEvidence, function(a, b) return a.path < b.path end)
+    add("[SECTION] GENERAL QUEST EVIDENCE (SEPARATE FROM EVENTS)")
+    for _, evidence in ipairs(questEvidence) do
+        add("[QUEST] " .. evidence.path .. " | " .. evidence.text ..
+            " | " .. evidence.progress .. " | " .. (evidence.visible and "VISIBLE" or "HIDDEN"))
+    end
+    if #questEvidence == 0 then add("[QUEST] No qualifying quest/task text found.") end
+    add("")
+
     local added, removed, progressChanges = {}, {}, {}
     if previousSnapshot then
         for key, item in pairs(snapshot) do
@@ -387,6 +434,12 @@ scanButton.MouseButton1Click:Connect(function()
         status.Text = "Scan error: " .. tostring(err)
         warn("[GAG Event Scanner] " .. tostring(err))
     end
+end)
+
+clearButton.MouseButton1Click:Connect(function()
+    lastReport = ""
+    output.Text = "Report cleared. Previous scan baseline is preserved; press SCAN for a new report."
+    status.Text = "Report cleared | scan history preserved."
 end)
 
 copyButton.MouseButton1Click:Connect(function()
