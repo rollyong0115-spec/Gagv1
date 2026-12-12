@@ -1180,8 +1180,10 @@ end
 -- Cache shop stock labels so each pass does not rescan every GUI descendant.
 local normalShopCache = {}
 local lastNormalShopBuy = {}
-local NORMAL_SHOP_CACHE_REFRESH = 10
-local NORMAL_SHOP_ITEM_COOLDOWN = 5
+-- Refresh stock labels every pass so newly restocked items are detected quickly.
+-- One-second per-item pacing avoids the old five-second delay without flooding the server.
+local NORMAL_SHOP_CACHE_REFRESH = 1
+local NORMAL_SHOP_ITEM_COOLDOWN = 1
 
 local function runShop(kind, now)
     local rootName = kind == "seeds" and "Seed_Shop"
