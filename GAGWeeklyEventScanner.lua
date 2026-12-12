@@ -249,6 +249,65 @@ local function scan()
         end
     end
 
+    -- Event-by-event mission tracker. This groups observed objectives and
+    -- progress under their owning UI root; it does not infer server activity.
+    add("")
+    add("[SECTION] EVENT-BY-EVENT MISSION TRACKER")
+    local missionGroupCount, missionLineCount = 0, 0
+    for _, root in ipairs(roots) do
+        local rootName = tostring(root.Name)
+        local shown = visible(root)
+        local missionLines, missionSeen = {}, {}
+        local endedText = false
+        for _, descendant in ipairs(root:GetDescendants()) do
+            local value = textOf(descendant)
+            if value ~= "" then
+                local low = lower(value)
+                if string.find(low, "event ended", 1, true)
+                    or string.find(low, "event has ended", 1, true)
+                    or string.find(low, "ended!", 1, true) then
+                    endedText = true
+                end
+                local hasProgress = string.find(value, "%d+%s*/%s*%d+") ~= nil
+                local isMission = hasAny(value, {
+                    "quest", "mission", "objective", "task", "progress",
+                    "collect", "harvest", "plant", "deliver", "submit",
+                    "hatch", "compressor", "earn", "trade", "power", "grow",
+                    "defeat", "waves", "pollinate", "convert", "upgrade",
+                    "unlock", "feed", "complete", "discover"
+                }) ~= nil
+                if hasProgress or isMission then
+                    local clean = string.gsub(string.gsub(value, "[%c]", " "), "%s+", " ")
+                    if #clean > 180 then clean = string.sub(clean, 1, 180) .. "..." end
+                    if not missionSeen[clean] then
+                        missionSeen[clean] = true
+                        missionLines[#missionLines + 1] = clean
+                    end
+                end
+            end
+        end
+        if #missionLines > 0 or endedText then
+            missionGroupCount = missionGroupCount + 1
+            table.sort(missionLines)
+            local groupStatus = endedText and "ENDED TEXT DETECTED"
+                or (shown and "VISIBLE CANDIDATE" or "HIDDEN / LEFTOVER")
+            add("[" .. groupStatus .. "] " .. safePath(root))
+            if #missionLines == 0 then
+                add("  No clear mission/progress text found.")
+            else
+                for _, mission in ipairs(missionLines) do
+                    add("  MISSION | " .. mission)
+                    snapshot["MISSION | " .. safePath(root) .. " | " .. mission] = true
+                    missionLineCount = missionLineCount + 1
+                end
+            end
+        end
+    end
+    add("Mission groups=" .. missionGroupCount .. " | mission/progress lines=" .. missionLineCount)
+    add("Status rule: visible = candidate only; hidden = leftover evidence; ended = explicit ended text.")
+    add("Progress is observed UI text, not proof a task is currently completable.")
+    add("")
+
     -- Event-related GUI labels and buttons outside the candidate roots.
     add("")
     add("[SECTION] EVENT ITEMS / MISSIONS / SHOP UI")
