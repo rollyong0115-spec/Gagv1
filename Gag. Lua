@@ -1337,7 +1337,7 @@ local NORMAL_SHOP_ITEM_COOLDOWN = 1
 
 local function runShop(kind, now)
     local rootName = kind == "seeds" and "Seed_Shop"
-        or (kind == "gear" and "Gear_Shop" or "PetEggShop")
+        or (kind == "gear" and "Gear_Shop" or "PetShop_UI")
     local root = playerGui:FindFirstChild(rootName)
     if not root then
         normalShopCache[kind] = nil
