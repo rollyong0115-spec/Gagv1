@@ -287,47 +287,63 @@ end
 
 section("CHRISTMAS EVENT")
 
--- Compact, collapsible Jingle Bells shop controls.
-local christmasShopHeader = button(
-    content,
-    "CHRISTMAS SHOPS  [+]",
-    UDim2.fromOffset(0, 0),
-    UDim2.new(1, -5, 0, 30),
-    colors.panel
-)
-christmasShopHeader.TextXAlignment = Enum.TextXAlignment.Left
-christmasShopHeader.TextSize = 10
-local christmasShopPanel = make("Frame", {
-    Size = UDim2.new(1, -5, 0, 0),
-    AutomaticSize = Enum.AutomaticSize.Y,
-    BackgroundTransparency = 1,
-    Visible = false,
-}, content)
-make("UIListLayout", {
-    Padding = UDim.new(0, 5),
-    SortOrder = Enum.SortOrder.LayoutOrder,
-}, christmasShopPanel)
-connect(christmasShopHeader.MouseButton1Click, function()
-    christmasShopPanel.Visible = not christmasShopPanel.Visible
-    christmasShopHeader.Text = christmasShopPanel.Visible
-        and "CHRISTMAS SHOPS  [-]"
-        or "CHRISTMAS SHOPS  [+]"
-end)
-addToggle("jingleGlacier", "Buy Glacier Egg", "120 Jingle Bells | stock checked", christmasShopPanel)
-addToggle("jingleSeedPack", "Buy Festive Wrapped Seed Pack", "35 Jingle Bells | stock checked", christmasShopPanel)
-addToggle("jingleCrate", "Buy Wrapped Crate", "80 Jingle Bells | stock checked", christmasShopPanel)
-addToggle("christmasNorthStar", "Instant Buy: Festive North Star", "Christmas Seeds Shop | stock-triggered", christmasShopPanel)
-addToggle("christmasNutcracker", "Instant Buy: Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", christmasShopPanel)
-addToggle("christmasFrostspice", "Instant Buy: Festive Frostspice", "Christmas Seeds Shop | stock-triggered", christmasShopPanel)
+-- Unified shop menu: one expandable category per shop type.
+section("SHOPS")
+
+local function shopCategory(title, initiallyOpen)
+    local header = button(
+        content,
+        title .. (initiallyOpen and "  [-]" or "  [+]"),
+        UDim2.fromOffset(0, 0),
+        UDim2.new(1, -5, 0, 30),
+        colors.panel
+    )
+    header.TextXAlignment = Enum.TextXAlignment.Left
+    header.TextSize = 10
+
+    local panel = make("Frame", {
+        Size = UDim2.new(1, -5, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Visible = initiallyOpen == true,
+    }, content)
+    make("UIListLayout", {
+        Padding = UDim.new(0, 5),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }, panel)
+
+    connect(header.MouseButton1Click, function()
+        panel.Visible = not panel.Visible
+        header.Text = title .. (panel.Visible and "  [-]" or "  [+]")
+    end)
+    return panel
+end
+
+local seedShopPanel = shopCategory("SEEDS", false)
+addToggle("seeds", "Auto Buy Seeds", "Buy available seed stock", seedShopPanel)
+
+local gearShopPanel = shopCategory("GEAR", false)
+addToggle("gear", "Auto Buy Gear", "Buy available gear stock", gearShopPanel)
+
+local eggShopPanel = shopCategory("EGGS", false)
+addToggle("eggs", "Auto Buy Eggs", "Buy available egg stock", eggShopPanel)
+
+local cosmeticsShopPanel = shopCategory("COSMETICS", false)
+hint("Cosmetics category added. Automatic purchasing will be enabled after its shop items and purchase request are confirmed by a live capture.", 42).Parent = cosmeticsShopPanel
+
+local eventShopPanel = shopCategory("EVENT SHOPS", false)
+addToggle("jingleGlacier", "Glacier Egg", "120 Jingle Bells | stock checked", eventShopPanel)
+addToggle("jingleSeedPack", "Festive Wrapped Seed Pack", "35 Jingle Bells | stock checked", eventShopPanel)
+addToggle("jingleCrate", "Wrapped Crate", "80 Jingle Bells | stock checked", eventShopPanel)
+addToggle("christmasNorthStar", "Festive North Star", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
+addToggle("christmasNutcracker", "Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
+addToggle("christmasFrostspice", "Festive Frostspice", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
 
 addToggle("allRipe", "Auto Collect All Ripe Fruits", "Collects ripe fruit without Anubis trait filtering")
 addToggle("anubis", "Auto Anubis", "Trait-based collection and event submission")
 addToggle("smart", "Smart Collect Pause", "Pause at 10 free slots; resume at 30 free slots")
 
-section("AUTOMATION")
-addToggle("seeds", "Auto Buy Seeds", "Buys available stock entries")
-addToggle("gear", "Auto Buy Gear", "Buys available stock entries")
-addToggle("eggs", "Auto Buy Eggs", "Buys available stock entries")
+section("UTILITY")
 addToggle("jump", "Auto Jump", "Jump every 5 minutes")
 addToggle("antiAFK", "Anti-AFK", "Opt-in idle input protection")
 
