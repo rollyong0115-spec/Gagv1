@@ -99,14 +99,14 @@ local function fireRemote(path, ...)
 end
 
 local colors = {
-    bg = Color3.fromRGB(15, 12, 25),
-    panel = Color3.fromRGB(29, 23, 44),
-    tile = Color3.fromRGB(43, 33, 61),
-    accent = Color3.fromRGB(176, 91, 255),
-    text = Color3.fromRGB(246, 239, 255),
-    muted = Color3.fromRGB(184, 170, 200),
-    red = Color3.fromRGB(130, 48, 76),
-    green = Color3.fromRGB(106, 241, 164),
+    bg = Color3.fromRGB(24, 10, 15),
+    panel = Color3.fromRGB(49, 22, 31),
+    tile = Color3.fromRGB(65, 27, 38),
+    accent = Color3.fromRGB(190, 76, 94),
+    text = Color3.fromRGB(250, 239, 241),
+    muted = Color3.fromRGB(190, 160, 166),
+    red = Color3.fromRGB(150, 48, 63),
+    green = Color3.fromRGB(112, 220, 160),
 }
 
 local function make(className, properties, parent)
@@ -132,18 +132,20 @@ local gui = make("ScreenGui", {
 local main = make("Frame", {
     Size = UDim2.new(0.9, 0, 0.84, 0),
     Position = UDim2.new(0.05, 0, 0.08, 0),
-    BackgroundColor3 = Color3.fromRGB(12, 12, 15),
+    BackgroundColor3 = Color3.fromRGB(28, 13, 19),
+    BackgroundTransparency = 0.12,
     BorderSizePixel = 0,
     Active = true,
     ClipsDescendants = true,
 }, gui)
 round(main, 12)
-make("UIStroke", {Color = Color3.fromRGB(72, 72, 82), Thickness = 1, Transparency = 0.12}, main)
+make("UIStroke", {Color = Color3.fromRGB(118, 58, 70), Thickness = 1, Transparency = 0.18}, main)
 make("UISizeConstraint", {MinSize = Vector2.new(520, 360), MaxSize = Vector2.new(980, 720)}, main)
 
 local header = make("Frame", {
     Size = UDim2.new(1, 0, 0, 52),
-    BackgroundColor3 = Color3.fromRGB(17, 17, 21),
+    BackgroundColor3 = Color3.fromRGB(39, 17, 24),
+    BackgroundTransparency = 0.12,
     BorderSizePixel = 0,
     Active = true,
 }, main)
@@ -168,7 +170,7 @@ make("TextLabel", {
     Position = UDim2.fromOffset(17, 29),
     Size = UDim2.new(0, 230, 0, 14),
     BackgroundTransparency = 1,
-    Text = "CHRISTMAS EVENT EDITION  •  XENO / DELTA",
+    Text = "GROW A GARDEN  •  XENO / DELTA",
     TextColor3 = colors.muted,
     Font = Enum.Font.Gotham,
     TextSize = 8,
@@ -178,7 +180,8 @@ make("TextLabel", {
 local searchBox = make("TextBox", {
     Position = UDim2.new(1, -292, 0, 10),
     Size = UDim2.fromOffset(205, 32),
-    BackgroundColor3 = Color3.fromRGB(28, 28, 33),
+    BackgroundColor3 = Color3.fromRGB(54, 26, 34),
+    BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
     Text = "",
     PlaceholderText = "Search this page...",
@@ -214,7 +217,8 @@ round(mini, 26)
 local sidebar = make("Frame", {
     Position = UDim2.fromOffset(0, 52),
     Size = UDim2.new(0, 150, 1, -82),
-    BackgroundColor3 = Color3.fromRGB(15, 15, 18),
+    BackgroundColor3 = Color3.fromRGB(31, 15, 21),
+    BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
 }, main)
 make("Frame", {
@@ -232,7 +236,7 @@ local pageArea = make("Frame", {
 }, main)
 
 local pageFrames = {}
-local pageNames = {"Home", "Shops", "Events", "Garden", "Utilities", "Diagnostics", "Settings"}
+local pageNames = {"Home", "Shops", "Events", "Garden", "Utilities", "Diagnostics", "Settings", "Event Tracker"}
 for _, pageName in ipairs(pageNames) do
     local page = make("ScrollingFrame", {
         Name = pageName .. "Page",
@@ -279,7 +283,7 @@ make("UIListLayout", {
 local navButtons = {}
 local currentPage = "Home"
 local function addNav(pageName, caption)
-    local nav = button(navList, caption, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 35), Color3.fromRGB(23, 23, 28))
+    local nav = button(navList, caption, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 35), Color3.fromRGB(43, 21, 28))
     nav.TextXAlignment = Enum.TextXAlignment.Left
     nav.TextSize = 10
     navButtons[pageName] = nav
@@ -287,7 +291,7 @@ local function addNav(pageName, caption)
         currentPage = pageName
         setPage(pageName)
         for name, item in pairs(navButtons) do
-            item.BackgroundColor3 = name == pageName and Color3.fromRGB(55, 37, 78) or Color3.fromRGB(23, 23, 28)
+            item.BackgroundColor3 = name == pageName and Color3.fromRGB(105, 39, 54) or Color3.fromRGB(43, 21, 28)
             item.TextColor3 = name == pageName and colors.text or colors.muted
         end
     end)
@@ -300,10 +304,11 @@ for _, entry in ipairs({
     {"Utilities", "  UTILITIES"},
     {"Diagnostics", "  DIAGNOSTICS"},
     {"Settings", "  SETTINGS"},
+    {"Event Tracker", "  EVENT TRACKER"},
 }) do
     addNav(entry[1], entry[2])
 end
-navButtons.Home.BackgroundColor3 = Color3.fromRGB(55, 37, 78)
+navButtons.Home.BackgroundColor3 = Color3.fromRGB(105, 39, 54)
 navButtons.Home.TextColor3 = colors.text
 
 connect(searchBox:GetPropertyChangedSignal("Text"), function()
@@ -644,6 +649,7 @@ end)
 
 
 -- UNIVERSAL WEEKLY EVENT TRACKER (read-only)
+setPage("Event Tracker")
 section("UNIVERSAL WEEKLY EVENT TRACKER")
 hint("Scans event interfaces, groups mission text by event, records progress, and compares each scan. Open an event panel before scanning for the clearest result.", 48)
 
