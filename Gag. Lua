@@ -1321,17 +1321,19 @@ local function submitAnubis(now)
     end
 end
 
-local function stockAvailable(stock)
-    if not stock or not stock:IsA("TextLabel") then return false end
+local function stockCount(stock)
+    if not stock or not stock:IsA("TextLabel") then return 0 end
     local number = stock.Text:match("(%d+)")
-    return number ~= nil and tonumber(number) > 0
+    return tonumber(number) or 0
 end
 
--- Cache shop stock labels so each pass does not rescan every GUI descendant.
+-- Track stock levels separately for seeds, gear, and eggs.
+-- Buy once when an item first appears in stock, then again only when its
+-- visible stock count increases (restock), not on every polling pass.
 local normalShopCache = {}
 local lastNormalShopBuy = {}
--- Refresh stock labels every pass so newly restocked items are detected quickly.
--- One-second per-item pacing avoids the old five-second delay without flooding the server.
+local lastNormalShopStock = {}
+local normalShopRootByKind = {}
 local NORMAL_SHOP_CACHE_REFRESH = 1
 local NORMAL_SHOP_ITEM_COOLDOWN = 1
 
@@ -1342,6 +1344,12 @@ local function runShop(kind, now)
     if not root then
         normalShopCache[kind] = nil
         return
+    end
+
+    if normalShopRootByKind[kind] ~= root then
+        normalShopRootByKind[kind] = root
+        lastNormalShopStock[kind] = {}
+        normalShopCache[kind] = nil
     end
 
     local cache = normalShopCache[kind]
@@ -1361,11 +1369,17 @@ local function runShop(kind, now)
     end
 
     local requests = 0
+    local observedStock = lastNormalShopStock[kind]
     for _, entry in ipairs(cache.labels) do
         local stock = entry.stock
         local itemName = entry.itemName
         local key = kind .. ":" .. itemName
-        if stock.Parent and stockAvailable(stock)
+        local currentStock = stock.Parent and stockCount(stock) or 0
+        local previousStock = observedStock[itemName]
+        local newlyAvailable = currentStock > 0
+            and (previousStock == nil or currentStock > previousStock)
+
+        if newlyAvailable
             and now - (lastNormalShopBuy[key] or 0) >= NORMAL_SHOP_ITEM_COOLDOWN then
             local ok = false
             if kind == "seeds" then
@@ -1380,9 +1394,13 @@ local function runShop(kind, now)
                 lastNormalShopBuy[key] = now
             end
         end
+
+        observedStock[itemName] = currentStock
         if requests >= 8 then break end
     end
-    if requests > 0 then log("Shop " .. kind .. ": " .. requests .. " request(s).") end
+    if requests > 0 then
+        log("Shop " .. kind .. ": " .. requests .. " restock purchase request(s).")
+    end
 end
 
 -- Stock-triggered Christmas purchases.
