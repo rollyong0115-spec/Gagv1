@@ -20,13 +20,16 @@ local EVENT_WORDS = {
     "event", "festival", "festive", "christmas", "halloween", "easter",
     "summer", "winter", "spring", "fall", "lunar", "moon", "bee",
     "honey", "fairy", "zen", "safari", "jungle", "beanstalk", "market",
-    "harvest", "valentine", "newyear", "anniversary", "update"
+    "harvest", "valentine", "newyear", "anniversary", "update", "prehistoric",
+    "dino", "digging", "wasp", "advent", "jingle", "stocking", "queen", "moonlit"
 }
 local ACTIVITY_WORDS = {
     "quest", "mission", "objective", "task", "progress", "requirement",
     "reward", "claim", "collect", "harvest", "plant", "deliver", "submit",
     "shop", "stock", "buy", "price", "cost", "egg", "seed", "crate",
-    "pack", "pet", "token", "ticket", "currency", "restock", "timer"
+    "pack", "pet", "token", "ticket", "currency", "restock", "timer",
+    "hatch", "compressor", "earn", "trade", "power", "grow", "defeat",
+    "waves", "pollinate", "convert", "upgrade", "unlock", "advent", "jingle"
 }
 local function lower(v) return string.lower(tostring(v or "")) end
 local function hasAny(value, words)
@@ -234,7 +237,7 @@ local function scan()
             if relevant then
                 local tag = visible(descendant) and "VISIBLE TEXT" or "HIDDEN TEXT"
                 record(tag, descendant, value)
-                if hasAny(value, {"quest", "mission", "objective", "task", "progress", "requirement", "deliver", "harvest"}) then
+                if hasAny(value, {"quest", "mission", "objective", "task", "progress", "requirement", "deliver", "harvest", "hatch", "compressor", "earn", "trade", "power", "grow", "defeat", "waves", "pollinate", "collect", "plant"}) then
                     stats.missionHits += 1
                 end
                 if hasAny(value, {"shop", "stock", "buy", "price", "cost", "restock"}) then
@@ -300,6 +303,40 @@ local function scan()
     add("Entries no longer detected: " .. #removed)
     for _, line in ipairs(removed) do add("[NO LONGER DETECTED] " .. line) end
 
+    add("")
+    add("[SECTION] PREVIOUS UPLOADED SCAN ANALYSIS (REFERENCE ONLY)")
+    add("Source scan timestamp: 2026-12-12 20:56:45 | Player: Reformat15")
+    add("These are findings from the uploaded report, not a claim about the game's live state now.")
+    add("")
+    add("[CHRISTMAS 2026 PART 1] Update-log text listed four objectives:")
+    add(" - Power the Gifts using Festive plants from the Christmas Garden.")
+    add(" - Grow Festive plants in the Christmas Garden.")
+    add(" - Use Jingle Bells in the new event shop.")
+    add(" - Check the Advent calendar every day for rewards.")
+    add("Evidence note: ChristmasStockingUI was visible; Christmas 2026 shop and gift-reward interfaces were hidden in that scan.")
+    add("")
+    add("[DINO / PREHISTORIC QUESTS] Hidden DinoQuests_UI showed: Collect 15M Cash | progress 0/15,000,000.")
+    add("[HONEY / QUEEN BEE QUESTS] Hidden TeamEventRewards_UI showed:")
+    add(" - Hatch 3 bee eggs in your honey garden | 0/3.")
+    add(" - Fill the honey compressor 15 times | 0/15.")
+    add(" - Earn 1,500 Honey Coins | 0/1,500.")
+    add("Honey Coin Shop evidence: Professor Bee X1 Stock; Honey Honey Daisy X3 Stock. The shop UI was hidden.")
+    add("")
+    add("[BIZZY BEES PART 4] Hidden intro UI described travelling through the portal, fighting wasp waves, earning rewards, and Bee Enchantments.")
+    add("[WASP DUNGEON] Hidden UI explicitly displayed 'Event Ended!' and 0/100 waves; classify as ended evidence in that scan.")
+    add("[DIGGING] Hidden Digging_UI displayed 24m 16s remaining. Treat as an unconfirmed/stale timer because its UI was hidden.")
+    add("[SUMMER 2026] SummerChestHuntUI was a visible candidate. SummerHarvestUI was hidden and showed 403/416 discovered and 80,123/124,302 progress.")
+    add("[OTHER VISIBLE CANDIDATES] SafariJeepControllerUI, EasterEggHuntUI, TeamEventPartyInvite_UI, BeeHoverUI, and BeeHealth_UI were visible candidates; the report did not prove their event missions were currently active.")
+    add("[LUNAR GLOW] Hidden reward UI described trading Moonlit fruits for Lunar Points; progress 0/5.")
+    add("[LEGACY / HIDDEN UI] Zen, Fall Market, Fairy, Christmas 2025, Harvest Moon, Campfire/Summer, Anubis shop, Halloween, and older Bizzy Bee interfaces appeared hidden. Hidden UI alone does not prove an event is active.")
+    add("")
+    add("[INTERPRETATION RULES]")
+    add(" - VISIBLE CANDIDATE = interface visible in that scan only; confirm by opening the event and rescanning.")
+    add(" - HIDDEN / LEFTOVER = interface exists but is hidden; do not mark active from this alone.")
+    add(" - ENDED = explicit ended text was found; retain as ended evidence, not a live event.")
+    add(" - A quest objective/progress pair is reported as observed UI text, not proof it can currently be completed.")
+    add(" - Never invoke remotes from this scanner. It remains read-only.")
+    add("")
     add("")
     add("[SECTION] SUMMARY")
     add("Event roots=" .. stats.eventRoots .. " | visible roots=" .. stats.visibleRoots .. " | hidden roots=" .. stats.hiddenRoots)
