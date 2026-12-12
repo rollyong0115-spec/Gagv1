@@ -1,4 +1,4 @@
--- GAG HUB V1 | SPEEDHUB-INSPIRED GLASS UI
+-- GAG HUB V1 | SPEED GARDEN COMPACT GLASS UI
 -- Standalone event edition for Xeno (Windows) / Delta (Android-oriented UI).
 -- All automation switches start OFF.
 -- Use only in accordance with Roblox and game rules. Game updates may change remotes.
@@ -130,8 +130,8 @@ local gui = make("ScreenGui", {
 }, playerGui)
 
 local main = make("Frame", {
-    Size = UDim2.new(0.9, 0, 0.84, 0),
-    Position = UDim2.new(0.05, 0, 0.08, 0),
+    Size = UDim2.new(0.88, 0, 0.80, 0),
+    Position = UDim2.new(0.06, 0, 0.10, 0),
     BackgroundColor3 = Color3.fromRGB(28, 13, 19),
     BackgroundTransparency = 0.12,
     BorderSizePixel = 0,
@@ -143,7 +143,7 @@ make("UIStroke", {Color = Color3.fromRGB(118, 58, 70), Thickness = 1, Transparen
 make("UISizeConstraint", {MinSize = Vector2.new(320, 300), MaxSize = Vector2.new(980, 720)}, main)
 
 local header = make("Frame", {
-    Size = UDim2.new(1, 0, 0, 52),
+    Size = UDim2.new(1, 0, 0, 46),
     BackgroundColor3 = Color3.fromRGB(39, 17, 24),
     BackgroundTransparency = 0.12,
     BorderSizePixel = 0,
@@ -157,20 +157,20 @@ make("Frame", {
 }, header)
 
 make("TextLabel", {
-    Position = UDim2.fromOffset(16, 5),
-    Size = UDim2.new(0, 230, 0, 24),
+    Position = UDim2.fromOffset(14, 4),
+    Size = UDim2.new(0, 210, 0, 22),
     BackgroundTransparency = 1,
-    Text = "SPEED GARDEN",
+    Text = "✦  SPEED GARDEN",
     TextColor3 = colors.text,
     Font = Enum.Font.GothamBold,
-    TextSize = 18,
+    TextSize = 16,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, header)
 make("TextLabel", {
-    Position = UDim2.fromOffset(17, 29),
-    Size = UDim2.new(0, 230, 0, 14),
+    Position = UDim2.fromOffset(16, 26),
+    Size = UDim2.new(0, 230, 0, 12),
     BackgroundTransparency = 1,
-    Text = "GROW A GARDEN  •  COMMUNITY HUB",
+    Text = "GAG  /  COMMUNITY HUB  •  V1.2",
     TextColor3 = colors.muted,
     Font = Enum.Font.Gotham,
     TextSize = 8,
@@ -178,8 +178,8 @@ make("TextLabel", {
 }, header)
 
 local searchBox = make("TextBox", {
-    Position = UDim2.new(1, -260, 0, 10),
-    Size = UDim2.fromOffset(166, 32),
+    Position = UDim2.new(1, -252, 0, 8),
+    Size = UDim2.fromOffset(158, 30),
     BackgroundColor3 = Color3.fromRGB(54, 26, 34),
     BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
@@ -209,7 +209,7 @@ local function button(parent, text, position, size, color)
 end
 
 local headerStatus = make("Frame", {
-    Position = UDim2.new(1, -286, 0, 20),
+    Position = UDim2.new(1, -278, 0, 19),
     Size = UDim2.fromOffset(7, 7),
     BackgroundColor3 = colors.green,
     BorderSizePixel = 0,
@@ -223,8 +223,8 @@ mini.Visible = false
 round(mini, 26)
 
 local sidebar = make("Frame", {
-    Position = UDim2.fromOffset(0, 52),
-    Size = UDim2.new(0, 122, 1, -82),
+    Position = UDim2.fromOffset(0, 46),
+    Size = UDim2.new(0, 136, 1, -72),
     BackgroundColor3 = Color3.fromRGB(31, 15, 21),
     BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
@@ -237,8 +237,8 @@ make("Frame", {
 }, sidebar)
 
 local pageArea = make("Frame", {
-    Position = UDim2.new(0, 132, 0, 62),
-    Size = UDim2.new(1, -142, 1, -100),
+    Position = UDim2.new(0, 146, 0, 54),
+    Size = UDim2.new(1, -156, 1, -88),
     BackgroundTransparency = 1,
     ClipsDescendants = true,
 }, main)
@@ -280,8 +280,8 @@ local function setPage(pageName)
 end
 
 local navList = make("ScrollingFrame", {
-    Position = UDim2.fromOffset(6, 12),
-    Size = UDim2.new(1, -12, 1, -20),
+    Position = UDim2.fromOffset(7, 10),
+    Size = UDim2.new(1, -14, 1, -18),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     ScrollBarThickness = 2,
@@ -290,7 +290,7 @@ local navList = make("ScrollingFrame", {
     AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, sidebar)
 make("UIListLayout", {
-    Padding = UDim.new(0, 5),
+    Padding = UDim.new(0, 6),
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, navList)
 local navButtons = {}
@@ -300,9 +300,9 @@ local navIcons = {
     Utilities = "⌘", Settings = "⚙", ["Event Tracker"] = "◷"
 }
 local function addNav(pageName, caption)
-    local nav = button(navList, (navIcons[pageName] or "•") .. "   " .. caption, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 38), Color3.fromRGB(43, 21, 28))
+    local nav = button(navList, (navIcons[pageName] or "•") .. "   " .. caption, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 36), Color3.fromRGB(43, 21, 28))
     nav.TextXAlignment = Enum.TextXAlignment.Left
-    nav.TextSize = 10
+    nav.TextSize = 9
     navButtons[pageName] = nav
     connect(nav.MouseButton1Click, function()
         currentPage = pageName
@@ -381,15 +381,15 @@ end
 
 local function addToggle(key, title, description, parent)
     local row = make("Frame", {
-        Size = UDim2.new(1, -5, 0, 45),
-        BackgroundColor3 = colors.panel,
+        Size = UDim2.new(1, -5, 0, 48),
+        BackgroundColor3 = Color3.fromRGB(43, 19, 28),
         BorderSizePixel = 0,
     }, parent or content)
-    round(row, 8)
+    round(row, 10)
 
     make("TextLabel", {
-        Position = UDim2.fromOffset(9, 5),
-        Size = UDim2.new(1, -70, 0, 17),
+        Position = UDim2.fromOffset(12, 5),
+        Size = UDim2.new(1, -76, 0, 18),
         BackgroundTransparency = 1,
         Text = title,
         TextColor3 = colors.text,
@@ -399,8 +399,8 @@ local function addToggle(key, title, description, parent)
     }, row)
 
     make("TextLabel", {
-        Position = UDim2.fromOffset(9, 23),
-        Size = UDim2.new(1, -70, 0, 15),
+        Position = UDim2.fromOffset(12, 25),
+        Size = UDim2.new(1, -76, 0, 14),
         BackgroundTransparency = 1,
         Text = description,
         TextColor3 = colors.muted,
