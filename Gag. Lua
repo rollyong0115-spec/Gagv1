@@ -583,9 +583,18 @@ local function eventIsMission(value)
     local current, total = eventProgress(value)
     local hasAction = eventHasWord(low, missionActionWords)
     local hasLabel = eventHasWord(low, missionLabelWords)
-    -- Shop/item descriptions are not objectives, even when they contain verbs.
-    for _, prefix in ipairs({"plant this ", "use this ", "these seeds ", "a legendary ", "a pack of ", "contains a ", "scans and collects ", "occasionally ", "your bees ", "your bee "}) do
+    -- Exclude promotional copy, reward prompts, and generic button labels.
+    for _, prefix in ipairs({
+        "plant this ", "use this ", "these seeds ", "a legendary ", "a pack of ",
+        "contains a ", "scans and collects ", "occasionally ", "your bees ",
+        "your bee ", "earn infinite rewards ", "sell your crops to make that moolah"
+    }) do
         if low:sub(1, #prefix) == prefix then return false end
+    end
+    if low == "grow all" then return false end
+    if low:find(" to get ", 1, true) and
+        (low:find("seed pack", 1, true) or low:find("egg pack", 1, true) or low:find("reward", 1, true)) then
+        return false
     end
     -- XP counters are useful season-pass progress; arbitrary boss HP/empty counters are not.
     if low:find("xp", 1, true) and current and total then return true end
@@ -680,6 +689,58 @@ local function scanWeeklyEvents()
         table.insert(lines, "")
     end
 
+    -- General quest evidence is kept separate from event-root missions.
+    -- Only inspect text under quest/task/bonus/season-pass UI branches.
+    local questEvidence, questSeen = {}, {}
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+            local path = object:GetFullName()
+            local lowPath = eventLower(path)
+            local inQuestBranch =
+                lowPath:find("quest", 1, true) or
+                lowPath:find("tasks", 1, true) or
+                lowPath:find("bonus", 1, true) or
+                lowPath:find("seasonpass", 1, true)
+            if inQuestBranch then
+                local clean = eventCleanText(object.Text)
+                if clean ~= "" and eventIsMission(clean) then
+                    local identity = path .. "|" .. eventMissionIdentity(clean)
+                    if not questSeen[identity] then
+                        questSeen[identity] = true
+                        local progressText = "PROGRESS UNKNOWN"
+                        local segment = object.Parent
+                        if segment then
+                            for _, sibling in ipairs(segment:GetDescendants()) do
+                                if sibling:IsA("TextLabel") or sibling:IsA("TextButton") or sibling:IsA("TextBox") then
+                                    local current, total = eventProgress(sibling.Text)
+                                    if current and total then
+                                        progressText = tostring(current) .. "/" .. tostring(total)
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                        table.insert(questEvidence, {
+                            path = path,
+                            text = clean,
+                            progress = progressText,
+                            visible = eventVisible(object, playerGui)
+                        })
+                    end
+                end
+            end
+        end
+    end
+    table.sort(questEvidence, function(a, b) return a.path < b.path end)
+    table.insert(lines, "[QUEST EVIDENCE | GENERAL QUEST UI]")
+    table.insert(lines, "Separate from weekly event classification; path and visibility are included.")
+    for _, evidence in ipairs(questEvidence) do
+        table.insert(lines, "  QUEST | " .. evidence.path .. " | " .. evidence.text ..
+            " | " .. evidence.progress .. " | " .. (evidence.visible and "VISIBLE" or "HIDDEN"))
+    end
+    if #questEvidence == 0 then table.insert(lines, "  No qualifying quest/task text found.") end
+    table.insert(lines, "")
+
     local added, removed, progressChanges = {}, {}, {}
     if eventScanPrevious then
         for identity, item in pairs(snapshot) do
@@ -722,8 +783,14 @@ local eventScanControls = make("Frame", {
     Size = UDim2.new(1, -5, 0, 32),
     BackgroundTransparency = 1,
 }, content)
-local eventScanButton = button(eventScanControls, "SCAN EVENTS", UDim2.fromOffset(0, 0), UDim2.new(0.49, -3, 1, 0), colors.accent)
-local eventCopyButton = button(eventScanControls, "COPY EVENT REPORT", UDim2.new(0.51, 0, 0, 0), UDim2.new(0.49, -3, 1, 0), colors.tile)
+local eventScanButton = button(eventScanControls, "SCAN EVENTS", UDim2.fromOffset(0, 0), UDim2.new(0.33, -3, 1, 0), colors.accent)
+local eventCopyButton = button(eventScanControls, "COPY", UDim2.new(0.34, 0, 0, 0), UDim2.new(0.32, -3, 1, 0), colors.tile)
+local eventClearButton = button(eventScanControls, "CLEAR", UDim2.new(0.67, 0, 0, 0), UDim2.new(0.33, -3, 1, 0), colors.red)
+connect(eventClearButton.MouseButton1Click, function()
+    eventScanLastReport = ""
+    eventReportBox.Text = "Report cleared. Previous scan baseline is preserved; press SCAN EVENTS for a new report."
+    eventScanStatus.Text = "Report cleared | scan history preserved."
+end)
 connect(eventScanButton.MouseButton1Click, function()
     local ok, err = pcall(scanWeeklyEvents)
     if not ok then
