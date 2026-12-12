@@ -17,6 +17,7 @@
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -130,8 +131,8 @@ local gui = make("ScreenGui", {
 }, playerGui)
 
 local main = make("Frame", {
-    Size = UDim2.new(0.88, 0, 0.80, 0),
-    Position = UDim2.new(0.06, 0, 0.10, 0),
+    Size = UDim2.new(0.78, 0, 0.74, 0),
+    Position = UDim2.new(0.11, 0, 0.13, 0),
     BackgroundColor3 = Color3.fromRGB(28, 13, 19),
     BackgroundTransparency = 0.12,
     BorderSizePixel = 0,
@@ -140,10 +141,10 @@ local main = make("Frame", {
 }, gui)
 round(main, 12)
 make("UIStroke", {Color = Color3.fromRGB(118, 58, 70), Thickness = 1, Transparency = 0.18}, main)
-make("UISizeConstraint", {MinSize = Vector2.new(320, 300), MaxSize = Vector2.new(980, 720)}, main)
+make("UISizeConstraint", {MinSize = Vector2.new(310, 360), MaxSize = Vector2.new(820, 640)}, main)
 
 local header = make("Frame", {
-    Size = UDim2.new(1, 0, 0, 46),
+    Size = UDim2.new(1, 0, 0, 42),
     BackgroundColor3 = Color3.fromRGB(39, 17, 24),
     BackgroundTransparency = 0.12,
     BorderSizePixel = 0,
@@ -223,8 +224,8 @@ mini.Visible = false
 round(mini, 26)
 
 local sidebar = make("Frame", {
-    Position = UDim2.fromOffset(0, 46),
-    Size = UDim2.new(0, 136, 1, -72),
+    Position = UDim2.fromOffset(0, 42),
+    Size = UDim2.new(0, 112, 1, -68),
     BackgroundColor3 = Color3.fromRGB(31, 15, 21),
     BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
@@ -237,14 +238,14 @@ make("Frame", {
 }, sidebar)
 
 local pageArea = make("Frame", {
-    Position = UDim2.new(0, 146, 0, 54),
-    Size = UDim2.new(1, -156, 1, -88),
+    Position = UDim2.new(0, 120, 0, 50),
+    Size = UDim2.new(1, -128, 1, -82),
     BackgroundTransparency = 1,
     ClipsDescendants = true,
 }, main)
 
 local pageFrames = {}
-local pageNames = {"Home", "Shops", "Events", "Garden", "Utilities", "Settings", "Event Tracker"}
+local pageNames = {"Home", "Shops", "Events", "Garden", "Utilities", "Event Tracker", "Script Library", "Settings"}
 for _, pageName in ipairs(pageNames) do
     local page = make("ScrollingFrame", {
         Name = pageName .. "Page",
@@ -281,7 +282,7 @@ end
 
 local navList = make("ScrollingFrame", {
     Position = UDim2.fromOffset(7, 10),
-    Size = UDim2.new(1, -14, 1, -18),
+    Size = UDim2.new(1, -14, 1, -14),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     ScrollBarThickness = 2,
@@ -297,10 +298,10 @@ local navButtons = {}
 local currentPage = "Home"
 local navIcons = {
     Home = "⌂", Shops = "▦", Events = "✦", Garden = "❀",
-    Utilities = "⌘", Settings = "⚙", ["Event Tracker"] = "◷"
+    Utilities = "⌘", Settings = "⚙", ["Event Tracker"] = "◷", ["Script Library"] = "▤"
 }
 local function addNav(pageName, caption)
-    local nav = button(navList, (navIcons[pageName] or "•") .. "   " .. caption, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 36), Color3.fromRGB(43, 21, 28))
+    local nav = button(navList, (navIcons[pageName] or "•") .. "   " .. caption, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 30), Color3.fromRGB(43, 21, 28))
     nav.TextXAlignment = Enum.TextXAlignment.Left
     nav.TextSize = 9
     navButtons[pageName] = nav
@@ -321,6 +322,7 @@ for _, entry in ipairs({
     {"Utilities", "  UTILITIES"},
     {"Settings", "  SETTINGS"},
     {"Event Tracker", "  EVENT TRACKER"},
+    {"Script Library", "  SCRIPT LIBRARY"},
 }) do
     addNav(entry[1], entry[2])
 end
@@ -381,7 +383,7 @@ end
 
 local function addToggle(key, title, description, parent)
     local row = make("Frame", {
-        Size = UDim2.new(1, -5, 0, 48),
+        Size = UDim2.new(1, -5, 0, 42),
         BackgroundColor3 = Color3.fromRGB(43, 19, 28),
         BorderSizePixel = 0,
     }, parent or content)
@@ -839,14 +841,124 @@ hint("Event labels are evidence, not server truth. A visible panel is a candidat
 hint("Read-only: captures visible UI text and Backpack/Equipped tool names. Take a baseline, collect/sell, then capture again. Hidden server data is not accessible.", 48)
 hint("Safety: all toggles OFF at startup. Paid restart is not enabled in this event edition.", 43)
 
+
+-- MANUAL SCRIPT CAPTURE LIBRARY: stores text only; never executes imported code.
+setPage("Script Library")
+section("SCRIPT LIBRARY")
+hint("Paste Cobalt / RemoteSpy output. Captures are saved as text only; this page never executes them.", 40)
+local captureFile = "Gagv1/script_library.json"
+local captures, selectedCapture = {}, nil
+local function loadCaptures()
+    if type(readfile) ~= "function" or type(isfile) ~= "function" then return end
+    local ok, exists = pcall(isfile, captureFile)
+    if not ok or not exists then return end
+    local readOk, raw = pcall(readfile, captureFile)
+    if not readOk or type(raw) ~= "string" then return end
+    local decodeOk, data = pcall(function() return HttpService:JSONDecode(raw) end)
+    if decodeOk and type(data) == "table" then captures = data end
+end
+local function saveCaptures()
+    if type(writefile) ~= "function" then
+        log("Capture saved for this session only; file writing unavailable.")
+        return
+    end
+    local ok = pcall(function()
+        if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("Gagv1") then
+            makefolder("Gagv1")
+        end
+        writefile(captureFile, HttpService:JSONEncode(captures))
+    end)
+    if not ok then log("Could not save capture file; check executor file permissions.") end
+end
+local function field(placeholder, height, multiline)
+    local box = make("TextBox", {
+        Size = UDim2.new(1, -5, 0, height), BackgroundColor3 = Color3.fromRGB(20, 12, 17),
+        BorderSizePixel = 0, ClearTextOnFocus = false, MultiLine = multiline,
+        TextWrapped = multiline, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = multiline and Enum.TextYAlignment.Top or Enum.TextYAlignment.Center,
+        Font = multiline and Enum.Font.Code or Enum.Font.Gotham, TextSize = multiline and 9 or 10,
+        TextColor3 = colors.text, PlaceholderText = placeholder, PlaceholderColor3 = colors.muted, Text = "",
+    }, content)
+    round(box, 7)
+    return box
+end
+local capName = field("Script name", 27, false)
+local capCategory = field("Category: Eggs / Seeds / Gear / Pets / Events / Other", 27, false)
+local capNotes = field("Notes / what it appears to do", 30, false)
+local capSource = field("Paste complete Lua source here (text only)", 112, true)
+local capStatus = hint("0 saved captures", 26)
+local capList = make("Frame", {Size = UDim2.new(1, -5, 0, 35), BackgroundColor3 = colors.panel, BorderSizePixel = 0}, content)
+round(capList, 7)
+make("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder}, capList)
+local function refreshCaptures()
+    for _, child in ipairs(capList:GetChildren()) do
+        if child:IsA("GuiObject") and not child:IsA("UIListLayout") then child:Destroy() end
+    end
+    capStatus.Text = tostring(#captures) .. " saved capture(s) | select to load"
+    for i, item in ipairs(captures) do
+        local row = button(capList, i .. ". " .. tostring(item.name or "Untitled") .. " [" .. tostring(item.category or "Other") .. "]",
+            UDim2.fromOffset(0,0), UDim2.new(1,-6,0,25), selectedCapture == i and colors.red or colors.tile)
+        row.TextXAlignment = Enum.TextXAlignment.Left
+        row.TextTruncate = Enum.TextTruncate.AtEnd
+        connect(row.MouseButton1Click, function()
+            selectedCapture = i
+            capName.Text = tostring(item.name or "")
+            capCategory.Text = tostring(item.category or "")
+            capNotes.Text = tostring(item.notes or "")
+            capSource.Text = tostring(item.source or "")
+            refreshCaptures()
+        end)
+    end
+    capList.Size = UDim2.new(1,-5,0,math.max(35, math.min(112,#captures*28+6)))
+end
+local saveCap = button(content, "SAVE CAPTURE", UDim2.fromOffset(0,0), UDim2.new(1,-5,0,29), colors.accent)
+connect(saveCap.MouseButton1Click, function()
+    local name = capName.Text:match("^%s*(.-)%s*$")
+    if name == "" or capSource.Text == "" then capStatus.Text = "Name and source are required."; return end
+    if #capSource.Text > 30000 then capStatus.Text = "Source exceeds 30,000 characters."; return end
+    if #captures >= 100 then capStatus.Text = "Library limit: 100 captures."; return end
+    table.insert(captures, {name=name, category=capCategory.Text ~= "" and capCategory.Text or "Other",
+        notes=capNotes.Text, source=capSource.Text, savedAt=os.date("!%Y-%m-%dT%H:%M:%SZ")})
+    selectedCapture = #captures
+    saveCaptures()
+    refreshCaptures()
+    log("Saved text capture: " .. name)
+end)
+local copyCap = button(content, "COPY SOURCE", UDim2.fromOffset(0,0), UDim2.new(0.49,-3,0,28), colors.panel)
+local deleteCap = button(content, "DELETE SELECTED", UDim2.new(0.51,0,0,0), UDim2.new(0.49,-2,0,28), colors.red)
+connect(copyCap.MouseButton1Click, function()
+    local item = selectedCapture and captures[selectedCapture]
+    if not item then capStatus.Text = "Select a capture first."; return end
+    local ok = type(setclipboard) == "function" and pcall(setclipboard, item.source)
+    capStatus.Text = ok and "Source copied." or "Clipboard unavailable; source is shown above."
+    if not ok then capSource:CaptureFocus() end
+end)
+connect(deleteCap.MouseButton1Click, function()
+    if not selectedCapture or not captures[selectedCapture] then capStatus.Text = "Select a capture first."; return end
+    table.remove(captures, selectedCapture)
+    selectedCapture = nil
+    capName.Text, capCategory.Text, capNotes.Text, capSource.Text = "", "", "", ""
+    saveCaptures()
+    refreshCaptures()
+end)
+local clearCap = button(content, "CLEAR FORM", UDim2.fromOffset(0,0), UDim2.new(1,-5,0,25), colors.tile)
+connect(clearCap.MouseButton1Click, function()
+    selectedCapture = nil
+    capName.Text, capCategory.Text, capNotes.Text, capSource.Text = "", "", "", ""
+    refreshCaptures()
+end)
+loadCaptures()
+refreshCaptures()
+hint("Saved locally in Gagv1/script_library.json when executor file APIs are available. Never store passwords, cookies, or account tokens.", 38)
+
 setPage("Settings")
 section("SETTINGS")
 hint("All automation toggles start OFF. Use the X button to close the hub and stop its loops.", 48)
 hint("This is a community script. Game updates may change UI paths and remote behavior.", 48)
 
 local footer = make("Frame", {
-    Position = UDim2.new(0, 9, 1, -29),
-    Size = UDim2.new(1, -18, 0, 22),
+    Position = UDim2.new(0, 8, 1, -25),
+    Size = UDim2.new(1, -16, 0, 18),
     BackgroundColor3 = colors.panel,
 }, main)
 round(footer, 7)
