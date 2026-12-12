@@ -159,19 +159,19 @@ make("Frame", {
 
 make("TextLabel", {
     Position = UDim2.fromOffset(14, 4),
-    Size = UDim2.new(0, 210, 0, 22),
+    Size = UDim2.new(0, 78, 0, 22),
     BackgroundTransparency = 1,
-    Text = "✦  SPEED GARDEN",
+    Text = "✦ GAG HUB",
     TextColor3 = colors.text,
     Font = Enum.Font.GothamBold,
-    TextSize = 16,
+    TextSize = 13,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, header)
 make("TextLabel", {
     Position = UDim2.fromOffset(16, 26),
-    Size = UDim2.new(0, 230, 0, 12),
+    Size = UDim2.new(0, 70, 0, 12),
     BackgroundTransparency = 1,
-    Text = "GAG  /  COMMUNITY HUB  •  V1.2",
+    Text = "V1.3",
     TextColor3 = colors.muted,
     Font = Enum.Font.Gotham,
     TextSize = 8,
@@ -179,8 +179,8 @@ make("TextLabel", {
 }, header)
 
 local searchBox = make("TextBox", {
-    Position = UDim2.new(1, -252, 0, 8),
-    Size = UDim2.fromOffset(158, 30),
+    Position = UDim2.new(1, -220, 0, 8),
+    Size = UDim2.fromOffset(126, 30),
     BackgroundColor3 = Color3.fromRGB(54, 26, 34),
     BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
@@ -216,6 +216,7 @@ local headerStatus = make("Frame", {
     BorderSizePixel = 0,
 }, header)
 round(headerStatus, 5)
+headerStatus.Visible = false
 local settingsButton = button(header, "⚙", UDim2.new(1, -88, 0, 10), UDim2.fromOffset(25, 31), colors.panel)
 local minimize = button(header, "–", UDim2.new(1, -58, 0, 10), UDim2.fromOffset(25, 31))
 local close = button(header, "×", UDim2.new(1, -29, 0, 10), UDim2.fromOffset(25, 31), colors.red)
@@ -887,7 +888,7 @@ local capCategory = field("Category: Eggs / Seeds / Gear / Pets / Events / Other
 local capNotes = field("Notes / what it appears to do", 30, false)
 local capSource = field("Paste complete Lua source here (text only)", 112, true)
 local capStatus = hint("0 saved captures", 26)
-local capList = make("Frame", {Size = UDim2.new(1, -5, 0, 35), BackgroundColor3 = colors.panel, BorderSizePixel = 0}, content)
+local capList = make("ScrollingFrame", {Size = UDim2.new(1, -5, 0, 35), BackgroundColor3 = colors.panel, BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0,0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 2, ScrollBarImageColor3 = colors.accent}, content)
 round(capList, 7)
 make("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder}, capList)
 local function refreshCaptures()
