@@ -758,6 +758,190 @@ connect(plantClearButton.MouseButton1Click, function()
     refreshPlantRows()
 end)
 
+
+-- RECLAIMER: manual, selected-crop workflow.
+-- The confirmed client request is ReclaimerService_RE:FireServer("TryReclaim", cropInstance).
+-- Keep this separate from fruit collection. The server remains responsible for eligibility.
+local reclaimerSelected = {}
+local reclaimerCandidates = {}
+local reclaimerBusy = false
+local reclaimerLastRequest = 0
+
+section("RECLAIMER")
+local reclaimerStatus = hint(
+    "Scan your own plot, select crops, then confirm. Reclaiming converts eligible crops into seeds and may remove the planted crop.",
+    44
+)
+local reclaimerControls = make("Frame", {
+    Size = UDim2.new(1, -5, 0, 31),
+    BackgroundTransparency = 1,
+}, content)
+local reclaimerScanButton = button(
+    reclaimerControls, "SCAN", UDim2.fromOffset(0, 0),
+    UDim2.new(0.32, -3, 1, 0), colors.accent
+)
+local reclaimerAllButton = button(
+    reclaimerControls, "SELECT ALL", UDim2.new(0.34, 0, 0, 0),
+    UDim2.new(0.32, -3, 1, 0)
+)
+local reclaimerClearButton = button(
+    reclaimerControls, "CLEAR", UDim2.new(0.68, 0, 0, 0),
+    UDim2.new(0.32, 0, 1, 0), colors.red
+)
+local reclaimerList = make("ScrollingFrame", {
+    Size = UDim2.new(1, -5, 0, 120),
+    BackgroundColor3 = colors.panel,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    CanvasSize = UDim2.fromOffset(0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, content)
+round(reclaimerList, 8)
+make("UIListLayout", {
+    Padding = UDim.new(0, 3),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, reclaimerList)
+
+local function refreshReclaimerRows()
+    for _, child in ipairs(reclaimerList:GetChildren()) do
+        if not child:IsA("UIListLayout") then child:Destroy() end
+    end
+    local selectedCount = 0
+    for _, crop in ipairs(reclaimerCandidates) do
+        if reclaimerSelected[crop] then selectedCount += 1 end
+        local row = button(
+            reclaimerList,
+            (reclaimerSelected[crop] and "[X] " or "[ ] ") .. crop.Name,
+            UDim2.fromOffset(0, 0),
+            UDim2.new(1, -7, 0, 26),
+            reclaimerSelected[crop] and colors.accent or colors.tile
+        )
+        row.TextXAlignment = Enum.TextXAlignment.Left
+        row.TextSize = 9
+        connect(row.MouseButton1Click, function()
+            reclaimerSelected[crop] = not reclaimerSelected[crop]
+            refreshReclaimerRows()
+        end)
+    end
+    reclaimerStatus.Text = string.format(
+        "Candidates: %d | Selected: %d | Server validates reclaim eligibility.",
+        #reclaimerCandidates, selectedCount
+    )
+end
+
+connect(reclaimerScanButton.MouseButton1Click, function()
+    local plants = getOwnPlants()
+    reclaimerCandidates = {}
+    reclaimerSelected = {}
+    if not plants then
+        refreshReclaimerRows()
+        reclaimerStatus.Text = "Your plot's Plants_Physical folder was not found. Scan while in your own garden."
+        return
+    end
+    for _, crop in ipairs(plants:GetChildren()) do
+        if crop:IsA("Model") then
+            table.insert(reclaimerCandidates, crop)
+        end
+    end
+    table.sort(reclaimerCandidates, function(a, b)
+        return a.Name:lower() < b.Name:lower()
+    end)
+    refreshReclaimerRows()
+    log("Reclaimer scan found " .. #reclaimerCandidates .. " crop candidate(s).")
+end)
+
+connect(reclaimerAllButton.MouseButton1Click, function()
+    for _, crop in ipairs(reclaimerCandidates) do reclaimerSelected[crop] = true end
+    refreshReclaimerRows()
+end)
+
+connect(reclaimerClearButton.MouseButton1Click, function()
+    reclaimerSelected = {}
+    refreshReclaimerRows()
+end)
+
+local reclaimerConfirmButton = button(
+    content, "CONFIRM & RECLAIM SELECTED",
+    UDim2.fromOffset(0, 0), UDim2.new(1, -5, 0, 32), colors.red
+)
+connect(reclaimerConfirmButton.MouseButton1Click, function()
+    if reclaimerBusy then
+        log("Reclaimer is already processing the selected crops.")
+        return
+    end
+
+    local chosen = {}
+    for _, crop in ipairs(reclaimerCandidates) do
+        if reclaimerSelected[crop] then
+            table.insert(chosen, crop)
+        end
+    end
+    if #chosen == 0 then
+        reclaimerStatus.Text = "Select at least one crop first."
+        return
+    end
+
+    local character = player.Character
+    local hasReclaimerTool = false
+    if character then
+        for _, child in ipairs(character:GetChildren()) do
+            if child:IsA("Tool") and child.Name:lower():find("reclaimer", 1, true) then
+                hasReclaimerTool = true
+                break
+            end
+        end
+    end
+    if not hasReclaimerTool then
+        reclaimerStatus.Text = "Equip your Reclaimer tool first, then confirm again."
+        log("Reclaimer paused: equip the Reclaimer tool.")
+        return
+    end
+
+    local reclaimRemote = findRemote("ReclaimerService_RE")
+    if not reclaimRemote or not reclaimRemote:IsA("RemoteEvent") then
+        reclaimerStatus.Text = "ReclaimerService_RE was not found. Rescan after the game finishes loading."
+        log("Reclaimer remote unavailable.")
+        return
+    end
+
+    reclaimerBusy = true
+    reclaimerConfirmButton.Text = "RECLAIMING..."
+    reclaimerConfirmButton.BackgroundColor3 = colors.tile
+    reclaimerStatus.Text = "Sending " .. #chosen .. " selected crop request(s). Keep the Reclaimer equipped."
+    task.spawn(function()
+        local sent = 0
+        local rejectedLocally = 0
+        for _, crop in ipairs(chosen) do
+            if not state.alive then break end
+            if crop and crop.Parent then
+                local ok = pcall(function()
+                    reclaimRemote:FireServer("TryReclaim", crop)
+                end)
+                if ok then
+                    sent += 1
+                    reclaimerSelected[crop] = nil
+                else
+                    rejectedLocally += 1
+                end
+                task.wait(0.45)
+            else
+                rejectedLocally += 1
+                reclaimerSelected[crop] = nil
+            end
+        end
+        reclaimerBusy = false
+        reclaimerConfirmButton.Text = "CONFIRM & RECLAIM SELECTED"
+        reclaimerConfirmButton.BackgroundColor3 = colors.red
+        refreshReclaimerRows()
+        reclaimerStatus.Text = string.format(
+            "Requests sent: %d | Skipped locally: %d. Check your seed inventory for actual results.",
+            sent, rejectedLocally
+        )
+        log("Reclaimer sent " .. sent .. " request(s); server acceptance is not confirmed by the client.")
+    end)
+end)
+
+
 addToggle("selectedPlants", "Auto Collect Selected Plants", "Collects ripe fruit only from selected plants; does not uproot crops")
 
 local function collectAllRipe(now, selectedOnly)
