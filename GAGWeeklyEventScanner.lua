@@ -63,7 +63,7 @@ end
 
 local eventNameWords = {
     "christmas", "festive", "advent", "jingle", "stocking",
-    "honey", "queenbee", "wasp", "bizzybee", "bee", "dino", "prehistoric",
+    "honey", "queenbee", "wasp", "bizzybee", "dino", "prehistoric",
     "digging", "lunar", "moonlit", "harvest", "summer", "fallmarket",
     "easter", "safari", "fairy", "zen", "valentine", "newyear",
     "anniversary", "beanstalk", "campfire", "anubis", "halloween",
@@ -80,7 +80,7 @@ local missionLabelWords = {"quest", "mission", "objective", "task", "progress", 
 local excludedRootWords = {
     "backpack", "inventory", "activepet", "petui", "trade", "hud",
     "experience", "hotbar", "leaderboard", "settings", "notification",
-    "chat", "giftui", "tutorial", "adminpanel"
+    "chat", "giftui", "tutorial", "adminpanel", "gag_christmas_event_hub", "partyinvite"
 }
 local function eventLower(value)
     return string.lower(tostring(value or ""))
