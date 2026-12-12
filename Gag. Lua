@@ -509,10 +509,10 @@ addToggle("antiAFK", "Anti-AFK", "Opt-in idle input protection")
 
 -- UNIVERSAL WEEKLY EVENT TRACKER (read-only)
 setPage("Event Tracker")
-section("UNIVERSAL WEEKLY EVENT TRACKER")
-hint("Scans event interfaces, groups mission text by event, records progress, and compares each scan. Open an event panel before scanning for the clearest result.", 48)
+section("EVENT SCANNER")
+hint("EVENT SCANNER | Finds named event interfaces and their mission text. Open an event panel, then scan again to compare visibility and progress.", 42)
 
-local eventScanStatus = hint("Event tracker: ready | No event scan yet.", 34)
+local eventScanStatus = hint("EVENT SCANNER | Ready — no scan yet.", 32)
 local eventReportBox = make("TextBox", {
     Size = UDim2.new(1, -5, 0, 220),
     BackgroundColor3 = Color3.fromRGB(12, 15, 22),
@@ -526,7 +526,7 @@ local eventReportBox = make("TextBox", {
     Font = Enum.Font.Code,
     TextSize = 9,
     TextColor3 = colors.text,
-    Text = "Press SCAN EVENTS to build an event-by-event mission report.",
+    Text = "EVENT SCAN REPORT\nPress SCAN EVENTS to list each detected event by name.",
 }, content)
 round(eventReportBox, 8)
 
@@ -635,6 +635,14 @@ local function eventMissionIdentity(value)
     low = low:gsub("%d[%d,%.]*", "#")
     return low
 end
+local function eventDisplayName(value)
+    local name = tostring(value or "Unknown Event")
+    name = name:gsub("(%l)(%u)", "%1 %2")
+    name = name:gsub("_", " ")
+    name = name:gsub("%s+UI$", "")
+    name = name:gsub("%s+", " ")
+    return name:match("^%s*(.-)%s*$") or name
+end
 
 local eventScanPrevious = nil
 local eventScanCount = 0
@@ -681,7 +689,8 @@ local function scanWeeklyEvents()
 
     eventScanCount += 1
     local lines = {
-        "========== GAG EVENT & MISSION TRACKER ==========",
+        "========== EVENT SCAN REPORT ==========",
+        "Scanner: Event Interfaces & Missions",
         "Player: " .. player.Name .. " | " .. os.date("%Y-%m-%d %H:%M:%S"),
         "Mode: READ-ONLY | No remotes, purchases, claims, or gameplay actions.",
         "Specific event UI roots only; generic Events/HUD/inventory/trade roots are excluded.",
@@ -695,7 +704,8 @@ local function scanWeeklyEvents()
         if group.ended then status = "ENDED TEXT DETECTED"; endedCount += 1
         elseif group.visible then status = "VISIBLE CANDIDATE"; visibleCount += 1
         else status = "HIDDEN / LEFTOVER"; hiddenCount += 1 end
-        table.insert(lines, "[" .. status .. "] " .. key)
+        table.insert(lines, "EVENT: " .. eventDisplayName(root.Name) .. " | " .. status)
+        table.insert(lines, "  UI PATH: " .. key)
         if #group.lines == 0 then
             table.insert(lines, "  No objective/progress lines detected.")
         else
@@ -755,8 +765,8 @@ local function scanWeeklyEvents()
         end
     end
     table.sort(questEvidence, function(a, b) return a.path < b.path end)
-    table.insert(lines, "[QUEST EVIDENCE | GENERAL QUEST UI]")
-    table.insert(lines, "Separate from weekly event classification; path and visibility are included.")
+    table.insert(lines, "[QUEST SCANNER | GENERAL QUEST EVIDENCE]")
+    table.insert(lines, "Scanner: Quest & Mission UI | Separate from event-root classification.")
     for _, evidence in ipairs(questEvidence) do
         table.insert(lines, "  QUEST | " .. evidence.path .. " | " .. evidence.text ..
             " | " .. evidence.progress .. " | " .. (evidence.visible and "VISIBLE" or "HIDDEN"))
@@ -837,7 +847,7 @@ connect(eventCopyButton.MouseButton1Click, function()
     eventScanStatus.Text = copied and "Event report copied." or "Clipboard unavailable; report is selectable below."
     if not copied then eventReportBox:CaptureFocus() end
 end)
-hint("Event labels are evidence, not server truth. A visible panel is a candidate; hidden interfaces are treated as leftovers; explicit ended text is kept separate. The scanner never fires remotes.", 50)
+hint("EVENT SCANNER: identifies each event by its interface name. QUEST SCANNER: lists mission text separately. Both are read-only and never fire remotes.", 42)
 
 hint("Read-only: captures visible UI text and Backpack/Equipped tool names. Take a baseline, collect/sell, then capture again. Hidden server data is not accessible.", 48)
 hint("Safety: all toggles OFF at startup. Paid restart is not enabled in this event edition.", 43)
@@ -1107,19 +1117,19 @@ end
 -- Plot scanner: discovers plants on the local player's own plot.
 -- Scanning and selection are read-only; collection only starts when its toggle is ON.
 setPage("Garden")
-section("PLOT PLANT SCANNER")
+section("PLANT SCANNER | YOUR GARDEN")
 local selectedPlants = {}
 local scannedPlants = {}
 local plantList = nil
 local plantScanStatus = nil
 
-plantScanStatus = hint("Scan your plot to list planted crops and ripe fruit counts. Nothing is collected by scanning.", 38)
+plantScanStatus = hint("PLANT SCANNER | Target: your own garden | Read-only crop and ripe-fruit list.", 34)
 
 local plantControls = make("Frame", {
     Size = UDim2.new(1, -5, 0, 31),
     BackgroundTransparency = 1,
 }, content)
-local plantScanButton = button(plantControls, "SCAN PLOT", UDim2.fromOffset(0, 0), UDim2.new(0.34, -3, 1, 0), colors.accent)
+local plantScanButton = button(plantControls, "SCAN PLANTS", UDim2.fromOffset(0, 0), UDim2.new(0.34, -3, 1, 0), colors.accent)
 local plantSelectAllButton = button(plantControls, "SELECT ALL", UDim2.new(0.35, 0, 0, 0), UDim2.new(0.31, -3, 1, 0))
 local plantClearButton = button(plantControls, "CLEAR", UDim2.new(0.68, 0, 0, 0), UDim2.new(0.32, 0, 1, 0), colors.red)
 
@@ -1224,9 +1234,9 @@ local reclaimerCandidates = {}
 local reclaimerBusy = false
 local reclaimerLastRequest = 0
 
-section("RECLAIMER")
+section("CROP RECLAIMER SCANNER")
 local reclaimerStatus = hint(
-    "Scan your own plot, select crops, then confirm. Reclaiming converts eligible crops into seeds and may remove the planted crop.",
+    "CROP SCANNER | Finds eligible crops in your own plot. Select crops before confirming reclaim; scanning alone changes nothing.",
     44
 )
 local reclaimerControls = make("Frame", {
@@ -1234,7 +1244,7 @@ local reclaimerControls = make("Frame", {
     BackgroundTransparency = 1,
 }, content)
 local reclaimerScanButton = button(
-    reclaimerControls, "SCAN", UDim2.fromOffset(0, 0),
+    reclaimerControls, "SCAN CROPS", UDim2.fromOffset(0, 0),
     UDim2.new(0.32, -3, 1, 0), colors.accent
 )
 local reclaimerAllButton = button(
