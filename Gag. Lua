@@ -705,6 +705,8 @@ local function drag(target, handle)
     end)
 end
 
+setPage("Home")
+
 drag(main, header)
 drag(mini, mini)
 
