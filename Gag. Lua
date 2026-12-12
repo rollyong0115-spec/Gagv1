@@ -130,44 +130,65 @@ local gui = make("ScreenGui", {
 }, playerGui)
 
 local main = make("Frame", {
-    Size = UDim2.fromOffset(320, 430),
-    Position = UDim2.new(0.5, -160, 0.5, -215),
-    BackgroundColor3 = colors.bg,
+    Size = UDim2.new(0.9, 0, 0.84, 0),
+    Position = UDim2.new(0.05, 0, 0.08, 0),
+    BackgroundColor3 = Color3.fromRGB(12, 12, 15),
     BorderSizePixel = 0,
     Active = true,
+    ClipsDescendants = true,
 }, gui)
-round(main, 14)
-make("UIStroke", {Color = colors.accent, Thickness = 1, Transparency = 0.25}, main)
+round(main, 12)
+make("UIStroke", {Color = Color3.fromRGB(72, 72, 82), Thickness = 1, Transparency = 0.12}, main)
+make("UISizeConstraint", {MinSize = Vector2.new(520, 360), MaxSize = Vector2.new(980, 720)}, main)
 
 local header = make("Frame", {
-    Size = UDim2.new(1, 0, 0, 46),
-    BackgroundColor3 = colors.panel,
+    Size = UDim2.new(1, 0, 0, 52),
+    BackgroundColor3 = Color3.fromRGB(17, 17, 21),
     BorderSizePixel = 0,
     Active = true,
 }, main)
-round(header, 14)
-
-make("TextLabel", {
-    Position = UDim2.fromOffset(12, 5),
-    Size = UDim2.new(1, -105, 0, 20),
-    BackgroundTransparency = 1,
-    Text = "GAG CHRISTMAS HUB V1",
-    TextColor3 = colors.text,
-    Font = Enum.Font.GothamBold,
-    TextSize = 12,
-    TextXAlignment = Enum.TextXAlignment.Left,
+make("Frame", {
+    Position = UDim2.new(0, 0, 1, -1),
+    Size = UDim2.new(1, 0, 0, 1),
+    BackgroundColor3 = Color3.fromRGB(48, 48, 55),
+    BorderSizePixel = 0,
 }, header)
 
 make("TextLabel", {
-    Position = UDim2.fromOffset(12, 25),
-    Size = UDim2.new(1, -105, 0, 14),
+    Position = UDim2.fromOffset(16, 5),
+    Size = UDim2.new(0, 230, 0, 24),
     BackgroundTransparency = 1,
-    Text = "EVENT EDITION  •  XENO / DELTA",
+    Text = "GAG HUB",
+    TextColor3 = colors.text,
+    Font = Enum.Font.GothamMedium,
+    TextSize = 19,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+make("TextLabel", {
+    Position = UDim2.fromOffset(17, 29),
+    Size = UDim2.new(0, 230, 0, 14),
+    BackgroundTransparency = 1,
+    Text = "CHRISTMAS EVENT EDITION  •  XENO / DELTA",
     TextColor3 = colors.muted,
     Font = Enum.Font.Gotham,
-    TextSize = 9,
+    TextSize = 8,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, header)
+
+local searchBox = make("TextBox", {
+    Position = UDim2.new(1, -292, 0, 10),
+    Size = UDim2.fromOffset(205, 32),
+    BackgroundColor3 = Color3.fromRGB(28, 28, 33),
+    BorderSizePixel = 0,
+    Text = "",
+    PlaceholderText = "Search this page...",
+    PlaceholderColor3 = colors.muted,
+    TextColor3 = colors.text,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    ClearTextOnFocus = false,
+}, header)
+round(searchBox, 9)
 
 local function button(parent, text, position, size, color)
     local b = make("TextButton", {
@@ -184,26 +205,123 @@ local function button(parent, text, position, size, color)
     return b
 end
 
-local minimize = button(header, "–", UDim2.new(1, -66, 0, 9), UDim2.fromOffset(25, 27))
-local close = button(header, "X", UDim2.new(1, -35, 0, 9), UDim2.fromOffset(25, 27), colors.red)
-
+local minimize = button(header, "–", UDim2.new(1, -76, 0, 10), UDim2.fromOffset(28, 31))
+local close = button(header, "X", UDim2.new(1, -40, 0, 10), UDim2.fromOffset(28, 31), colors.red)
 local mini = button(gui, "GAG", UDim2.new(1, -65, 0.65, 0), UDim2.fromOffset(52, 52), colors.panel)
 mini.Visible = false
 round(mini, 26)
 
-local content = make("ScrollingFrame", {
-    Position = UDim2.fromOffset(9, 54),
-    Size = UDim2.new(1, -18, 1, -91),
-    BackgroundTransparency = 1,
+local sidebar = make("Frame", {
+    Position = UDim2.fromOffset(0, 52),
+    Size = UDim2.new(0, 150, 1, -82),
+    BackgroundColor3 = Color3.fromRGB(15, 15, 18),
     BorderSizePixel = 0,
-    ScrollBarThickness = 3,
-    CanvasSize = UDim2.fromOffset(0, 0),
-    AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, main)
+make("Frame", {
+    Position = UDim2.new(1, -1, 0, 0),
+    Size = UDim2.new(0, 1, 1, 0),
+    BackgroundColor3 = Color3.fromRGB(48, 48, 55),
+    BorderSizePixel = 0,
+}, sidebar)
+
+local pageArea = make("Frame", {
+    Position = UDim2.new(0, 160, 0, 62),
+    Size = UDim2.new(1, -170, 1, -100),
+    BackgroundTransparency = 1,
+    ClipsDescendants = true,
+}, main)
+
+local pageFrames = {}
+local pageNames = {"Home", "Shops", "Events", "Garden", "Utilities", "Diagnostics", "Settings"}
+for _, pageName in ipairs(pageNames) do
+    local page = make("ScrollingFrame", {
+        Name = pageName .. "Page",
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = colors.accent,
+        CanvasSize = UDim2.fromOffset(0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Visible = pageName == "Home",
+    }, pageArea)
+    make("UIPadding", {
+        PaddingLeft = UDim.new(0, 5),
+        PaddingRight = UDim.new(0, 5),
+        PaddingTop = UDim.new(0, 4),
+        PaddingBottom = UDim.new(0, 8),
+    }, page)
+    make("UIListLayout", {
+        Padding = UDim.new(0, 7),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }, page)
+    pageFrames[pageName] = page
+end
+local content = pageFrames.Home
+local function setPage(pageName)
+    if not pageFrames[pageName] then return end
+    for name, page in pairs(pageFrames) do
+        page.Visible = name == pageName
+    end
+    content = pageFrames[pageName]
+    searchBox.Text = ""
+end
+
+local navList = make("Frame", {
+    Position = UDim2.fromOffset(8, 12),
+    Size = UDim2.new(1, -16, 1, -20),
+    BackgroundTransparency = 1,
+}, sidebar)
 make("UIListLayout", {
     Padding = UDim.new(0, 5),
     SortOrder = Enum.SortOrder.LayoutOrder,
-}, content)
+}, navList)
+local navButtons = {}
+local currentPage = "Home"
+local function addNav(pageName, caption)
+    local nav = button(navList, caption, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 35), Color3.fromRGB(23, 23, 28))
+    nav.TextXAlignment = Enum.TextXAlignment.Left
+    nav.TextSize = 10
+    navButtons[pageName] = nav
+    connect(nav.MouseButton1Click, function()
+        currentPage = pageName
+        setPage(pageName)
+        for name, item in pairs(navButtons) do
+            item.BackgroundColor3 = name == pageName and Color3.fromRGB(55, 37, 78) or Color3.fromRGB(23, 23, 28)
+            item.TextColor3 = name == pageName and colors.text or colors.muted
+        end
+    end)
+end
+for _, entry in ipairs({
+    {"Home", "  HOME"},
+    {"Shops", "  SHOPS"},
+    {"Events", "  EVENTS"},
+    {"Garden", "  GARDEN"},
+    {"Utilities", "  UTILITIES"},
+    {"Diagnostics", "  DIAGNOSTICS"},
+    {"Settings", "  SETTINGS"},
+}) do
+    addNav(entry[1], entry[2])
+end
+navButtons.Home.BackgroundColor3 = Color3.fromRGB(55, 37, 78)
+navButtons.Home.TextColor3 = colors.text
+
+connect(searchBox:GetPropertyChangedSignal("Text"), function()
+    local query = string.lower(searchBox.Text or "")
+    local page = pageFrames[currentPage]
+    if not page then return end
+    for _, child in ipairs(page:GetChildren()) do
+        if child:IsA("GuiObject") and not child:IsA("UIListLayout") and not child:IsA("UIPadding") then
+            local searchable = string.lower(child.Name)
+            for _, descendant in ipairs(child:GetDescendants()) do
+                if descendant:IsA("TextLabel") or descendant:IsA("TextButton") then
+                    searchable ..= " " .. string.lower(descendant.Text or "")
+                end
+            end
+            child.Visible = query == "" or searchable:find(query, 1, true) ~= nil
+        end
+    end
+end)
 
 local function section(title)
     make("TextLabel", {
@@ -285,10 +403,15 @@ local function addToggle(key, title, description, parent)
     end)
 end
 
-section("CHRISTMAS EVENT")
+setPage("Home")
+section("OVERVIEW")
+local dashboard = hint("Status: Ready\nBag: unknown | Fruit requests: 0", 58)
+local eventStatus = hint("Anubis: Stopped", 38)
+hint("Use the left navigation to open shops, events, garden tools, utilities, and diagnostics.", 54)
 
--- Unified shop menu: one expandable category per shop type.
+setPage("Shops")
 section("SHOPS")
+-- Unified shop menu: one expandable category per shop type.
 
 local function shopCategory(title, initiallyOpen)
     local header = button(
@@ -331,7 +454,9 @@ addToggle("eggs", "Auto Buy Eggs", "Buy available egg stock", eggShopPanel)
 local cosmeticsShopPanel = shopCategory("COSMETICS", false)
 hint("Cosmetics category added. Automatic purchasing will be enabled after its shop items and purchase request are confirmed by a live capture.", 42).Parent = cosmeticsShopPanel
 
-local eventShopPanel = shopCategory("EVENT SHOPS", false)
+setPage("Events")
+section("EVENT SHOPS")
+local eventShopPanel = shopCategory("CHRISTMAS", false)
 addToggle("jingleGlacier", "Glacier Egg", "120 Jingle Bells | stock checked", eventShopPanel)
 addToggle("jingleSeedPack", "Festive Wrapped Seed Pack", "35 Jingle Bells | stock checked", eventShopPanel)
 addToggle("jingleCrate", "Wrapped Crate", "80 Jingle Bells | stock checked", eventShopPanel)
@@ -339,19 +464,20 @@ addToggle("christmasNorthStar", "Festive North Star", "Christmas Seeds Shop | st
 addToggle("christmasNutcracker", "Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
 addToggle("christmasFrostspice", "Festive Frostspice", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
 
+setPage("Garden")
+section("GARDEN AUTOMATION")
 addToggle("allRipe", "Auto Collect All Ripe Fruits", "Collects ripe fruit without Anubis trait filtering")
 addToggle("anubis", "Auto Anubis", "Trait-based collection and event submission")
 addToggle("smart", "Smart Collect Pause", "Pause at 10 free slots; resume at 30 free slots")
 
+setPage("Utilities")
 section("UTILITY")
 addToggle("jump", "Auto Jump", "Jump every 5 minutes")
 addToggle("antiAFK", "Anti-AFK", "Opt-in idle input protection")
 
-local dashboard = hint("Status: Ready\nBag: unknown | Fruit requests: 0", 48)
-local eventStatus = hint("Anubis: Stopped", 34)
-
--- Read-only event scanner: observes UI text and tool/inventory display changes.
+setPage("Diagnostics")
 section("DIAGNOSTICS")
+-- Read-only event scanner: observes UI text and tool/inventory display changes.
 local scanStatus = hint("Scanner: stopped | No snapshots yet", 34)
 local scanReport = {}
 local scanRunning = false
@@ -519,6 +645,11 @@ end)
 hint("Read-only: captures visible UI text and Backpack/Equipped tool names. Take a baseline, collect/sell, then capture again. Hidden server data is not accessible.", 48)
 hint("Safety: all toggles OFF at startup. Paid restart is not enabled in this event edition.", 43)
 
+setPage("Settings")
+section("SETTINGS")
+hint("All automation toggles start OFF. Use the X button to close the hub and stop its loops.", 48)
+hint("This is a community script. Game updates may change UI paths and remote behavior.", 48)
+
 local footer = make("Frame", {
     Position = UDim2.new(0, 9, 1, -29),
     Size = UDim2.new(1, -18, 0, 22),
@@ -666,12 +797,13 @@ end
 
 -- Plot scanner: discovers plants on the local player's own plot.
 -- Scanning and selection are read-only; collection only starts when its toggle is ON.
+setPage("Garden")
+section("PLOT PLANT SCANNER")
 local selectedPlants = {}
 local scannedPlants = {}
 local plantList = nil
 local plantScanStatus = nil
 
-section("PLOT PLANT SCANNER")
 plantScanStatus = hint("Scan your plot to list planted crops and ripe fruit counts. Nothing is collected by scanning.", 38)
 
 local plantControls = make("Frame", {
