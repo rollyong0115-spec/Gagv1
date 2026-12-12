@@ -80,7 +80,7 @@ local missionLabelWords = {"quest", "mission", "objective", "task", "progress", 
 local excludedRootWords = {
     "backpack", "inventory", "activepet", "petui", "trade", "hud",
     "experience", "hotbar", "leaderboard", "settings", "notification",
-    "chat", "giftui", "tutorial", "adminpanel", "gag_christmas_event_hub", "partyinvite"
+    "chat", "giftui", "tutorial", "adminpanel", "gag_christmas_event_hub", "partyinvite", "jeepcontroller", "seasonpassboost"
 }
 local function eventLower(value)
     return string.lower(tostring(value or ""))
@@ -111,7 +111,10 @@ local function eventVisible(object, playerGui)
     return true
 end
 local function eventCleanText(value)
-    local clean = tostring(value or ""):gsub("[%c]", " "):gsub("%s+", " ")
+    local clean = tostring(value or "")
+    clean = clean:gsub("<[^>]->", " ")
+    clean = clean:gsub("&nbsp;", " "):gsub("&amp;", "&"):gsub("&lt;", "<"):gsub("&gt;", ">")
+    clean = clean:gsub("[%c]", " "):gsub("%s+", " ")
     clean = clean:match("^%s*(.-)%s*$") or ""
     if #clean > 180 then clean = clean:sub(1, 180) .. "..." end
     return clean
@@ -121,16 +124,21 @@ local function eventProgress(value)
     if not current or not total then return nil end
     local a = tonumber((current:gsub(",", "")))
     local b = tonumber((total:gsub(",", "")))
-    if a and b then return a, b end
+    -- 0/0 is an empty counter, not evidence of a completed objective.
+    if a and b and b > 0 then return a, b end
     return nil
 end
 local function eventIsMission(value)
     local low = eventLower(value)
-    if eventProgress(value) then return true end
+    local current, total = eventProgress(value)
     local hasAction = eventHasWord(low, missionActionWords)
     local hasLabel = eventHasWord(low, missionLabelWords)
-    -- A plain "Claim", "Reward", "Quest", "Stock", or "Shop" label is not a mission.
-    return hasAction and (hasLabel or low:match("%d") ~= nil or #low >= 18)
+    -- XP counters are useful season-pass progress; arbitrary boss HP/empty counters are not.
+    if low:find("xp", 1, true) and current and total then return true end
+    if current and total then return hasAction or hasLabel end
+    -- Require an objective-like imperative, not product descriptions such as "Plant this seed".
+    local startsWithAction = low:match("^%s*(collect|harvest|plant|deliver|submit|hatch|compress|earn|trade|power|grow|defeat|pollinate|convert|upgrade|unlock|feed|discover|complete|water|craft|catch|win|survive|open|use|give|donate|sell|place|raise)%f[%A]") ~= nil
+    return startsWithAction and (#low <= 110 or hasLabel)
 end
 local function eventMissionIdentity(value)
     local low = eventLower(value)
