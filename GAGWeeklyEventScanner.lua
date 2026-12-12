@@ -133,9 +133,19 @@ local function eventIsMission(value)
     local current, total = eventProgress(value)
     local hasAction = eventHasWord(low, missionActionWords)
     local hasLabel = eventHasWord(low, missionLabelWords)
-    -- Shop/item descriptions are not objectives, even when they contain verbs.
-    for _, prefix in ipairs({"plant this ", "use this ", "these seeds ", "a legendary ", "a pack of ", "contains a ", "scans and collects ", "occasionally ", "your bees ", "your bee "}) do
+    -- Shop/item/reward descriptions and generic UI labels are not objectives,
+    -- even when they contain verbs or begin with an action word.
+    for _, prefix in ipairs({
+        "plant this ", "use this ", "these seeds ", "a legendary ", "a pack of ",
+        "contains a ", "scans and collects ", "occasionally ", "your bees ",
+        "your bee ", "earn infinite rewards ", "sell your crops to make that moolah"
+    }) do
         if low:sub(1, #prefix) == prefix then return false end
+    end
+    if low == "grow all" then return false end
+    if low:find(" to get ", 1, true) and
+        (low:find("seed pack", 1, true) or low:find("egg pack", 1, true) or low:find("reward", 1, true)) then
+        return false
     end
     -- XP counters are useful season-pass progress; arbitrary boss HP/empty counters are not.
     if low:find("xp", 1, true) and current and total then return true end
