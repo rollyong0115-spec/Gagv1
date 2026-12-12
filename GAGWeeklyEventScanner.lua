@@ -137,7 +137,10 @@ local function eventIsMission(value)
     if low:find("xp", 1, true) and current and total then return true end
     if current and total then return hasAction or hasLabel end
     -- Require an objective-like imperative, not product descriptions such as "Plant this seed".
-    local startsWithAction = low:match("^%s*(collect|harvest|plant|deliver|submit|hatch|compress|earn|trade|power|grow|defeat|pollinate|convert|upgrade|unlock|feed|discover|complete|water|craft|catch|win|survive|open|use|give|donate|sell|place|raise)%f[%A]") ~= nil
+    local startsWithAction = false
+    for _, verb in ipairs(missionActionWords) do
+        if low:match("^%s*" .. verb .. "%f[%A]") then startsWithAction = true break end
+    end
     return startsWithAction and (#low <= 110 or hasLabel)
 end
 local function eventMissionIdentity(value)
