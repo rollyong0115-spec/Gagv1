@@ -1,4 +1,4 @@
--- GAG CHRISTMAS EVENT HUB V1
+-- GAG HUB V1 | SPEEDHUB-INSPIRED GLASS UI
 -- Standalone event edition for Xeno (Windows) / Delta (Android-oriented UI).
 -- All automation switches start OFF.
 -- Use only in accordance with Roblox and game rules. Game updates may change remotes.
@@ -140,7 +140,7 @@ local main = make("Frame", {
 }, gui)
 round(main, 12)
 make("UIStroke", {Color = Color3.fromRGB(118, 58, 70), Thickness = 1, Transparency = 0.18}, main)
-make("UISizeConstraint", {MinSize = Vector2.new(520, 360), MaxSize = Vector2.new(980, 720)}, main)
+make("UISizeConstraint", {MinSize = Vector2.new(320, 300), MaxSize = Vector2.new(980, 720)}, main)
 
 local header = make("Frame", {
     Size = UDim2.new(1, 0, 0, 52),
@@ -160,17 +160,17 @@ make("TextLabel", {
     Position = UDim2.fromOffset(16, 5),
     Size = UDim2.new(0, 230, 0, 24),
     BackgroundTransparency = 1,
-    Text = "GAG HUB",
+    Text = "SPEED GARDEN",
     TextColor3 = colors.text,
-    Font = Enum.Font.GothamMedium,
-    TextSize = 19,
+    Font = Enum.Font.GothamBold,
+    TextSize = 18,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, header)
 make("TextLabel", {
     Position = UDim2.fromOffset(17, 29),
     Size = UDim2.new(0, 230, 0, 14),
     BackgroundTransparency = 1,
-    Text = "GROW A GARDEN  •  XENO / DELTA",
+    Text = "GROW A GARDEN  •  COMMUNITY HUB",
     TextColor3 = colors.muted,
     Font = Enum.Font.Gotham,
     TextSize = 8,
@@ -178,8 +178,8 @@ make("TextLabel", {
 }, header)
 
 local searchBox = make("TextBox", {
-    Position = UDim2.new(1, -292, 0, 10),
-    Size = UDim2.fromOffset(205, 32),
+    Position = UDim2.new(1, -260, 0, 10),
+    Size = UDim2.fromOffset(166, 32),
     BackgroundColor3 = Color3.fromRGB(54, 26, 34),
     BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
@@ -208,15 +208,23 @@ local function button(parent, text, position, size, color)
     return b
 end
 
-local minimize = button(header, "–", UDim2.new(1, -76, 0, 10), UDim2.fromOffset(28, 31))
-local close = button(header, "X", UDim2.new(1, -40, 0, 10), UDim2.fromOffset(28, 31), colors.red)
+local headerStatus = make("Frame", {
+    Position = UDim2.new(1, -286, 0, 20),
+    Size = UDim2.fromOffset(7, 7),
+    BackgroundColor3 = colors.green,
+    BorderSizePixel = 0,
+}, header)
+round(headerStatus, 5)
+local settingsButton = button(header, "⚙", UDim2.new(1, -88, 0, 10), UDim2.fromOffset(25, 31), colors.panel)
+local minimize = button(header, "–", UDim2.new(1, -58, 0, 10), UDim2.fromOffset(25, 31))
+local close = button(header, "×", UDim2.new(1, -29, 0, 10), UDim2.fromOffset(25, 31), colors.red)
 local mini = button(gui, "GAG", UDim2.new(1, -65, 0.65, 0), UDim2.fromOffset(52, 52), colors.panel)
 mini.Visible = false
 round(mini, 26)
 
 local sidebar = make("Frame", {
     Position = UDim2.fromOffset(0, 52),
-    Size = UDim2.new(0, 150, 1, -82),
+    Size = UDim2.new(0, 122, 1, -82),
     BackgroundColor3 = Color3.fromRGB(31, 15, 21),
     BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
@@ -229,8 +237,8 @@ make("Frame", {
 }, sidebar)
 
 local pageArea = make("Frame", {
-    Position = UDim2.new(0, 160, 0, 62),
-    Size = UDim2.new(1, -170, 1, -100),
+    Position = UDim2.new(0, 132, 0, 62),
+    Size = UDim2.new(1, -142, 1, -100),
     BackgroundTransparency = 1,
     ClipsDescendants = true,
 }, main)
@@ -272,8 +280,8 @@ local function setPage(pageName)
 end
 
 local navList = make("ScrollingFrame", {
-    Position = UDim2.fromOffset(8, 12),
-    Size = UDim2.new(1, -16, 1, -20),
+    Position = UDim2.fromOffset(6, 12),
+    Size = UDim2.new(1, -12, 1, -20),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     ScrollBarThickness = 2,
@@ -287,8 +295,12 @@ make("UIListLayout", {
 }, navList)
 local navButtons = {}
 local currentPage = "Home"
+local navIcons = {
+    Home = "⌂", Shops = "▦", Events = "✦", Garden = "❀",
+    Utilities = "⌘", Settings = "⚙", ["Event Tracker"] = "◷"
+}
 local function addNav(pageName, caption)
-    local nav = button(navList, caption, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 35), Color3.fromRGB(43, 21, 28))
+    local nav = button(navList, (navIcons[pageName] or "•") .. "   " .. caption, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 38), Color3.fromRGB(43, 21, 28))
     nav.TextXAlignment = Enum.TextXAlignment.Left
     nav.TextSize = 10
     navButtons[pageName] = nav
@@ -296,7 +308,7 @@ local function addNav(pageName, caption)
         currentPage = pageName
         setPage(pageName)
         for name, item in pairs(navButtons) do
-            item.BackgroundColor3 = name == pageName and Color3.fromRGB(105, 39, 54) or Color3.fromRGB(43, 21, 28)
+            item.BackgroundColor3 = name == pageName and Color3.fromRGB(125, 43, 62) or Color3.fromRGB(43, 21, 28)
             item.TextColor3 = name == pageName and colors.text or colors.muted
         end
     end)
@@ -314,6 +326,14 @@ for _, entry in ipairs({
 end
 navButtons.Home.BackgroundColor3 = Color3.fromRGB(105, 39, 54)
 navButtons.Home.TextColor3 = colors.text
+connect(settingsButton.MouseButton1Click, function()
+    currentPage = "Settings"
+    setPage("Settings")
+    for name, item in pairs(navButtons) do
+        item.BackgroundColor3 = name == "Settings" and Color3.fromRGB(125, 43, 62) or Color3.fromRGB(43, 21, 28)
+        item.TextColor3 = name == "Settings" and colors.text or colors.muted
+    end
+end)
 
 connect(searchBox:GetPropertyChangedSignal("Text"), function()
     local query = string.lower(searchBox.Text or "")
