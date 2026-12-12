@@ -316,6 +316,9 @@ end)
 addToggle("jingleGlacier", "Buy Glacier Egg", "120 Jingle Bells | stock checked", christmasShopPanel)
 addToggle("jingleSeedPack", "Buy Festive Wrapped Seed Pack", "35 Jingle Bells | stock checked", christmasShopPanel)
 addToggle("jingleCrate", "Buy Wrapped Crate", "80 Jingle Bells | stock checked", christmasShopPanel)
+addToggle("christmasNorthStar", "Instant Buy: Festive North Star", "Christmas Seeds Shop | stock-triggered", christmasShopPanel)
+addToggle("christmasNutcracker", "Instant Buy: Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", christmasShopPanel)
+addToggle("christmasFrostspice", "Instant Buy: Festive Frostspice", "Christmas Seeds Shop | stock-triggered", christmasShopPanel)
 
 addToggle("allRipe", "Auto Collect All Ripe Fruits", "Collects ripe fruit without Anubis trait filtering")
 addToggle("anubis", "Auto Anubis", "Trait-based collection and event submission")
@@ -645,8 +648,121 @@ local function canCollect()
     return true
 end
 
-local function collectAllRipe(now)
-    if now - state.lastCollect < 4 then return end
+-- Plot scanner: discovers plants on the local player's own plot.
+-- Scanning and selection are read-only; collection only starts when its toggle is ON.
+local selectedPlants = {}
+local scannedPlants = {}
+local plantList = nil
+local plantScanStatus = nil
+
+section("PLOT PLANT SCANNER")
+plantScanStatus = hint("Scan your plot to list planted crops and ripe fruit counts. Nothing is collected by scanning.", 38)
+
+local plantControls = make("Frame", {
+    Size = UDim2.new(1, -5, 0, 31),
+    BackgroundTransparency = 1,
+}, content)
+local plantScanButton = button(plantControls, "SCAN PLOT", UDim2.fromOffset(0, 0), UDim2.new(0.34, -3, 1, 0), colors.accent)
+local plantSelectAllButton = button(plantControls, "SELECT ALL", UDim2.new(0.35, 0, 0, 0), UDim2.new(0.31, -3, 1, 0))
+local plantClearButton = button(plantControls, "CLEAR", UDim2.new(0.68, 0, 0, 0), UDim2.new(0.32, 0, 1, 0), colors.red)
+
+plantList = make("ScrollingFrame", {
+    Size = UDim2.new(1, -5, 0, 135),
+    BackgroundColor3 = colors.panel,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    CanvasSize = UDim2.fromOffset(0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, content)
+round(plantList, 8)
+make("UIListLayout", {
+    Padding = UDim.new(0, 3),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, plantList)
+
+local function ripeFruitCount(plant, serverTime)
+    local count = 0
+    local fruits = plant and plant:FindFirstChild("Fruits")
+    if not fruits then return 0 end
+    for _, fruit in ipairs(fruits:GetChildren()) do
+        if fruit:IsA("Model") then
+            local growTime = fruit:GetAttribute("DoneGrowTime")
+            local weight = fruit:FindFirstChild("Weight")
+            if type(growTime) == "number" and growTime <= serverTime
+                and weight and weight:IsA("NumberValue") and weight.Value > 0 then
+                count += 1
+            end
+        end
+    end
+    return count
+end
+
+local function refreshPlantRows()
+    for _, child in ipairs(plantList:GetChildren()) do
+        if not child:IsA("UIListLayout") then child:Destroy() end
+    end
+
+    local serverTime = workspace:GetServerTimeNow()
+    local selectedCount = 0
+    for _, plant in ipairs(scannedPlants) do
+        if selectedPlants[plant] then selectedCount += 1 end
+        local ripe = ripeFruitCount(plant, serverTime)
+        local row = button(
+            plantList,
+            (selectedPlants[plant] and "[X] " or "[ ] ") .. plant.Name
+                .. " | ripe fruit: " .. ripe,
+            UDim2.fromOffset(0, 0),
+            UDim2.new(1, -7, 0, 27),
+            selectedPlants[plant] and colors.accent or colors.tile
+        )
+        row.TextXAlignment = Enum.TextXAlignment.Left
+        row.TextSize = 9
+        connect(row.MouseButton1Click, function()
+            selectedPlants[plant] = not selectedPlants[plant]
+            refreshPlantRows()
+        end)
+    end
+
+    plantScanStatus.Text = string.format(
+        "Plants found: %d | Selected: %d | Scan is read-only.",
+        #scannedPlants, selectedCount
+    )
+end
+
+local function scanOwnPlot()
+    local plants = getOwnPlants()
+    if not plants then
+        scannedPlants = {}
+        refreshPlantRows()
+        plantScanStatus.Text = "Your plot's Plants_Physical folder was not found. Try again in your own garden."
+        return
+    end
+
+    scannedPlants = {}
+    for _, plant in ipairs(plants:GetChildren()) do
+        if plant:IsA("Model") or plant:IsA("Folder") then
+            table.insert(scannedPlants, plant)
+        end
+    end
+    refreshPlantRows()
+    log("Plot scan complete: " .. #scannedPlants .. " planted crop(s) found.")
+end
+
+connect(plantScanButton.MouseButton1Click, scanOwnPlot)
+connect(plantSelectAllButton.MouseButton1Click, function()
+    for _, plant in ipairs(scannedPlants) do selectedPlants[plant] = true end
+    refreshPlantRows()
+end)
+connect(plantClearButton.MouseButton1Click, function()
+    for _, plant in ipairs(scannedPlants) do selectedPlants[plant] = nil end
+    refreshPlantRows()
+end)
+
+addToggle("selectedPlants", "Auto Collect Selected Plants", "Collects ripe fruit only from selected plants")
+
+local function collectAllRipe(now, selectedOnly)
+    local previousCollect = selectedOnly and (state.lastSelectedCollect or 0) or state.lastCollect
+    if now - previousCollect < 4 then return end
     if not canCollect() then return end
 
     local plants = getOwnPlants()
@@ -656,7 +772,11 @@ local function collectAllRipe(now)
         return
     end
 
-    state.lastCollect = now
+    if selectedOnly then
+        state.lastSelectedCollect = now
+    else
+        state.lastCollect = now
+    end
     local serverTime = workspace:GetServerTimeNow()
     local batch = {}
     local sent = 0
@@ -675,10 +795,11 @@ local function collectAllRipe(now)
 
     -- No crop trait or event category filter: every ripe fruit model is eligible.
     for _, plant in ipairs(plants:GetChildren()) do
-        if not state.alive or not state.switches.allRipe then return end
-        local fruits = plant:FindFirstChild("Fruits")
-        if fruits then
-            for _, fruit in ipairs(fruits:GetChildren()) do
+        if not state.alive or (not state.switches.allRipe and not state.switches.selectedPlants) then return end
+        if not selectedOnly or selectedPlants[plant] then
+            local fruits = plant:FindFirstChild("Fruits")
+            if fruits then
+                for _, fruit in ipairs(fruits:GetChildren()) do
                 if fruit:IsA("Model") then
                     local growTime = fruit:GetAttribute("DoneGrowTime")
                     local weight = fruit:FindFirstChild("Weight")
@@ -698,13 +819,15 @@ local function collectAllRipe(now)
                         end
                     end
                 end
+                end
             end
         end
     end
 
     sendBatch()
     if sent > 0 then
-        log("All-ripe collector sent " .. sent .. " fruit reference(s).")
+        log((selectedOnly and "Selected-plant collector" or "All-ripe collector")
+            .. " sent " .. sent .. " fruit reference(s).")
     end
 end
 
@@ -899,24 +1022,36 @@ local function runShop(kind, now)
     if requests > 0 then log("Shop " .. kind .. ": " .. requests .. " request(s).") end
 end
 
--- Buys only the three explicitly selected Jingle Bells items.
--- The live shop card must show positive stock and its in-stock button.
-local lastChristmasBuy = {}
+-- Stock-triggered Christmas purchases.
+-- A new request is made only when the visible stock count changes, preventing
+-- repeated duplicate requests against a stale UI value.
+local lastChristmasBuyStock = {}
 local christmasShopItems = {
-    {key = "jingleGlacier", name = "Glacier Egg"},
-    {key = "jingleSeedPack", name = "Festive Wrapped Seed Pack"},
-    {key = "jingleCrate", name = "Wrapped Crate"},
+    {key = "jingleGlacier", name = "Glacier Egg", shopName = "Jingle Bells Shop"},
+    {key = "jingleSeedPack", name = "Festive Wrapped Seed Pack", shopName = "Jingle Bells Shop"},
+    {key = "jingleCrate", name = "Wrapped Crate", shopName = "Jingle Bells Shop"},
+    {key = "christmasNorthStar", name = "Festive North Star", shopName = "Christmas Seeds Shop"},
+    {key = "christmasNutcracker", name = "Festive Nutcracker Grove", shopName = "Christmas Seeds Shop"},
+    {key = "christmasFrostspice", name = "Festive Frostspice", shopName = "Christmas Seeds Shop"},
 }
+
+local function stockCount(stock)
+    if not stock or not stock:IsA("TextLabel") then return 0 end
+    local number = stock.Text:match("(%d+)")
+    return tonumber(number) or 0
+end
 
 local function runChristmasShopItem(item, now)
     if not state.switches[item.key] then return end
-    if now - (lastChristmasBuy[item.name] or 0) < 60 then return end
 
     local eventFolder = playerGui:FindFirstChild("Events")
     local event2026 = eventFolder and eventFolder:FindFirstChild("Christmas2026Event")
     local shop = event2026 and event2026:FindFirstChild("Christmas2026EventShop_UI")
-    local frame = shop and shop:FindFirstChild("Frame")
-    local scrolling = frame and frame:FindFirstChild("ScrollingFrame")
+    if not shop or not shop.Enabled then return end
+
+    local frame = shop:FindFirstChild("Frame")
+    if not frame or not frame.Visible then return end
+    local scrolling = frame:FindFirstChild("ScrollingFrame")
     local card = scrolling and scrolling:FindFirstChild(item.name)
     if not card then return end
 
@@ -927,17 +1062,20 @@ local function runChristmasShopItem(item, now)
     local inStock = shecklesBuy and shecklesBuy:FindFirstChild("In_Stock")
     local noStock = shecklesBuy and shecklesBuy:FindFirstChild("No_Stock")
 
-    if not stockAvailable(stockText) or not inStock or not inStock.Visible then
+    local currentStock = stockCount(stockText)
+    if currentStock <= 0 or not inStock or not inStock.Visible then
+        if currentStock <= 0 then lastChristmasBuyStock[item.name] = nil end
         return
     end
     if noStock and noStock.Visible then return end
+    if lastChristmasBuyStock[item.name] == currentStock then return end
 
-    lastChristmasBuy[item.name] = now
-    local ok = fireRemote("BuyEventShopStock", item.name, "Jingle Bells Shop")
+    lastChristmasBuyStock[item.name] = currentStock
+    local ok = fireRemote("BuyEventShopStock", item.name, item.shopName)
     if ok then
-        log("Jingle Bells purchase requested: " .. item.name .. ".")
+        log(item.name .. " purchase request sent | stock displayed: " .. currentStock)
     else
-        log("Jingle Bells purchase request failed: " .. item.name .. ".")
+        log(item.name .. " purchase request could not be sent.")
     end
 end
 
@@ -970,7 +1108,9 @@ task.spawn(function()
         end
 
         if state.switches.allRipe then
-            collectAllRipe(now)
+            collectAllRipe(now, false)
+        elseif state.switches.selectedPlants then
+            collectAllRipe(now, true)
         end
 
         -- Avoid duplicate fruit collection requests when both modes are enabled.
@@ -984,7 +1124,7 @@ task.spawn(function()
             end
         end
 
-        if now - state.lastShop >= 3 then
+        if now - state.lastShop >= 1 then
             state.lastShop = now
             for _, kind in ipairs({"seeds", "gear", "eggs"}) do
                 if state.switches[kind] then
