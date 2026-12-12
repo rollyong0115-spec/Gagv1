@@ -802,6 +802,42 @@ make("UIListLayout", {
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, reclaimerList)
 
+local function findReclaimerTool()
+    local character = player.Character
+    local backpack = player:FindFirstChildOfClass("Backpack")
+    local function search(container)
+        if not container then return nil end
+        for _, item in ipairs(container:GetChildren()) do
+            if item:IsA("Tool") and item.Name:lower():find("reclaimer", 1, true) then
+                return item
+            end
+        end
+        return nil
+    end
+    return search(character) or search(backpack)
+end
+
+local function equipReclaimer()
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return false, "Character or Humanoid unavailable." end
+
+    local tool = findReclaimerTool()
+    if not tool then return false, "Reclaimer tool not found in Character or Backpack." end
+    if tool.Parent == character then return true, "Reclaimer already equipped." end
+
+    local ok = pcall(function()
+        humanoid:EquipTool(tool)
+    end)
+    if not ok then return false, "EquipTool request failed." end
+
+    task.wait(0.25)
+    if tool.Parent == character then
+        return true, "Reclaimer equipped."
+    end
+    return false, "Equip request sent, but tool is not equipped yet."
+end
+
 local function refreshReclaimerRows()
     for _, child in ipairs(reclaimerList:GetChildren()) do
         if not child:IsA("UIListLayout") then child:Destroy() end
@@ -881,19 +917,10 @@ connect(reclaimerConfirmButton.MouseButton1Click, function()
         return
     end
 
-    local character = player.Character
-    local hasReclaimerTool = false
-    if character then
-        for _, child in ipairs(character:GetChildren()) do
-            if child:IsA("Tool") and child.Name:lower():find("reclaimer", 1, true) then
-                hasReclaimerTool = true
-                break
-            end
-        end
-    end
-    if not hasReclaimerTool then
-        reclaimerStatus.Text = "Equip your Reclaimer tool first, then confirm again."
-        log("Reclaimer paused: equip the Reclaimer tool.")
+    local equipped, equipMessage = equipReclaimer()
+    if not equipped then
+        reclaimerStatus.Text = equipMessage
+        log("Reclaimer paused: " .. equipMessage)
         return
     end
 
@@ -907,7 +934,7 @@ connect(reclaimerConfirmButton.MouseButton1Click, function()
     reclaimerBusy = true
     reclaimerConfirmButton.Text = "RECLAIMING..."
     reclaimerConfirmButton.BackgroundColor3 = colors.tile
-    reclaimerStatus.Text = "Sending " .. #chosen .. " selected crop request(s). Keep the Reclaimer equipped."
+    reclaimerStatus.Text = "Reclaimer equipped. Sending " .. #chosen .. " selected crop request(s)."
     task.spawn(function()
         local sent = 0
         local rejectedLocally = 0
