@@ -1204,14 +1204,25 @@ local function getOwnPlants()
     local farms = workspace:FindFirstChild("Farm")
     if not farms then return nil end
 
+    -- Prefer the game's owner metadata when it is available.
     for _, farm in ipairs(farms:GetChildren()) do
         local important = farm:FindFirstChild("Important")
         local data = important and important:FindFirstChild("Data")
         local owner = data and data:FindFirstChild("Owner")
         if owner and tostring(owner.Value) == player.Name then
-            return important and important:FindFirstChild("Plants_Physical")
+            local plants = important and important:FindFirstChild("Plants_Physical")
+            if plants then return plants end
         end
     end
+
+    -- The user's Cobalt capture confirms their live plot is exposed at
+    -- workspace.Farm.Farm.Important.Plants_Physical. Use this exact path
+    -- when owner metadata is absent or structured differently.
+    local capturedFarm = farms:FindFirstChild("Farm")
+    local important = capturedFarm and capturedFarm:FindFirstChild("Important")
+    local plants = important and important:FindFirstChild("Plants_Physical")
+    if plants then return plants end
+
     return nil
 end
 
