@@ -39,7 +39,7 @@ if type(env.GAG_Christmas_Close) == "function" then
     pcall(env.GAG_Christmas_Close)
 end
 
-local CHRISTMAS_GIFT_SUBMIT_COOLDOWN = 5
+local CHRISTMAS_GIFT_SUBMIT_COOLDOWN = 300
 local CHRISTMAS_AUTO_SELL_INTERVAL = 30
 
 local state = {
@@ -518,8 +518,9 @@ addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("TINSEL THE ELF")
 addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Stops after a gift submission; toggle OFF/ON to start the next gift.")
-addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Retries SubmitAll every 5 seconds while enabled until the gift accepts plants.")
+addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 5 minutes while enabled.")
 addToggle("christmasAutoSell", "Auto Sell Christmas Plants", "Sells Christmas plants every 30 seconds; pauses while an active gift needs plants.")
+local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 
 setPage("Garden")
 section("GARDEN AUTOMATION")
@@ -2300,6 +2301,21 @@ task.spawn(function()
         end
 
         autoSellChristmasPlants(now)
+
+        if christmasSubmitTimer and christmasSubmitTimer.Parent then
+            if state.switches.christmasGiftSubmit then
+                local remaining = math.max(0, math.ceil(
+                    CHRISTMAS_GIFT_SUBMIT_COOLDOWN - (now - state.lastChristmasGiftSubmit)
+                ))
+                local minutes = math.floor(remaining / 60)
+                local seconds = remaining % 60
+                christmasSubmitTimer.Text = string.format(
+                    "TINSEL SUBMIT TIMER | Next attempt in %02d:%02d", minutes, seconds
+                )
+            else
+                christmasSubmitTimer.Text = "TINSEL SUBMIT TIMER | OFF"
+            end
+        end
 
         if state.switches.jump and now - state.lastJump >= 300 then
             state.lastJump = now
