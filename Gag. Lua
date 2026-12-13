@@ -1963,38 +1963,66 @@ local TINSEL_CHRISTMAS_MUTATIONS = {
     tinselmint = true,
 }
 
+local function tinselNormalize(value)
+    return string.lower(tostring(value or "")):gsub("[%s_%-]", "")
+end
+
 local function tinselStringLooksEligible(value)
     if type(value) ~= "string" then return false end
-    local normalized = string.lower(value):gsub("[%s_%-]", "")
-    for mutationName in pairs(TINSEL_CHRISTMAS_MUTATIONS) do
-        if normalized == mutationName:gsub("[%s_%-]", "") then
-            return true
-        end
+    local normalized = tinselNormalize(value)
+    if TINSEL_CHRISTMAS_MUTATIONS[normalized] then return true end
+    -- Some game builds serialize multiple mutations in one comma/space-separated string.
+    for token in string.lower(value):gmatch("[%a%d']+") do
+        if TINSEL_CHRISTMAS_MUTATIONS[tinselNormalize(token)] then return true end
+    end
+    return false
+end
+
+local function tinselIsFestivePlantName(value)
+    local normalized = tinselNormalize(value)
+    normalized = normalized:gsub("seed$", "")
+    for plantName in pairs(TINSEL_FESTIVE_PLANT_NAMES) do
+        if normalized == tinselNormalize(plantName) then return true end
     end
     return false
 end
 
 local function tinselHasChristmasMutation(instance)
     if not instance then return false end
-    for attributeName, attributeValue in pairs(instance:GetAttributes()) do
-        local key = string.lower(tostring(attributeName))
-        if (key:find("variant", 1, true) or key:find("mutation", 1, true))
-            and tinselStringLooksEligible(attributeValue) then
-            return true
+    local ok, attributes = pcall(function() return instance:GetAttributes() end)
+    if ok and type(attributes) == "table" then
+        for attributeName, attributeValue in pairs(attributes) do
+            local key = tinselNormalize(attributeName)
+            -- Inspect values regardless of the attribute's label: some versions
+            -- store the mutation under a generic Variant/Value field.
+            if tinselStringLooksEligible(attributeValue) then return true end
+            if attributeValue == true then
+                for mutationName in pairs(TINSEL_CHRISTMAS_MUTATIONS) do
+                    if key:find(mutationName, 1, true) then return true end
+                end
+            end
         end
     end
-    for _, descendant in ipairs(instance:GetDescendants()) do
-        local key = string.lower(descendant.Name)
-        if key == "variant" or key == "mutation" or key == "mutations" then
+
+    local descendantsOk, descendants = pcall(function() return instance:GetDescendants() end)
+    if descendantsOk then
+        for _, descendant in ipairs(descendants) do
+            local key = tinselNormalize(descendant.Name)
+            if tinselStringLooksEligible(descendant.Name) then return true end
             if descendant:IsA("StringValue") and tinselStringLooksEligible(descendant.Value) then
                 return true
             end
-            if descendant:IsA("Folder") then
-                for _, child in ipairs(descendant:GetChildren()) do
-                    if tinselStringLooksEligible(child.Name) then return true end
-                    if child:IsA("StringValue") and tinselStringLooksEligible(child.Value) then
-                        return true
-                    end
+            if descendant:IsA("BoolValue") and descendant.Value then
+                for mutationName in pairs(TINSEL_CHRISTMAS_MUTATIONS) do
+                    if key:find(mutationName, 1, true) then return true end
+                end
+            end
+            local childAttributesOk, childAttributes = pcall(function()
+                return descendant:GetAttributes()
+            end)
+            if childAttributesOk then
+                for _, attributeValue in pairs(childAttributes) do
+                    if tinselStringLooksEligible(attributeValue) then return true end
                 end
             end
         end
@@ -2002,15 +2030,74 @@ local function tinselHasChristmasMutation(instance)
     return false
 end
 
+local function tinselHasFestivePlantIdentifier(plant)
+    if not plant then return false end
+    if tinselIsFestivePlantName(plant.Name) then return true end
+
+    local ok, attributes = pcall(function() return plant:GetAttributes() end)
+    if ok then
+        for attributeName, attributeValue in pairs(attributes) do
+            local key = string.lower(tostring(attributeName))
+            if (key:find("plant", 1, true) or key:find("seed", 1, true)
+                or key:find("crop", 1, true) or key:find("type", 1, true))
+                and tinselIsFestivePlantName(attributeValue) then
+                return true
+            end
+        end
+    end
+
+    local descendantsOk, descendants = pcall(function() return plant:GetDescendants() end)
+    if descendantsOk then
+        for _, descendant in ipairs(descendants) do
+            local key = string.lower(descendant.Name)
+            if descendant:IsA("StringValue") then
+                if (key:find("plant", 1, true) or key:find("seed", 1, true)
+                    or key:find("crop", 1, true) or key:find("type", 1, true))
+                    and tinselIsFestivePlantName(descendant.Value) then
+                    return true
+                end
+            elseif (key == "plant" or key == "seed" or key == "crop" or key == "planttype")
+                and tinselIsFestivePlantName(descendant.Name) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function isTinselEligibleFruit(plant, fruit)
-    local plantName = string.lower(tostring(plant and plant.Name or "")):gsub("^%s+", ""):gsub("%s+$", "")
-    if TINSEL_FESTIVE_PLANT_NAMES[plantName] then
+    if tinselHasFestivePlantIdentifier(plant) then
         return true, "festive plant"
     end
     if tinselHasChristmasMutation(plant) or tinselHasChristmasMutation(fruit) then
         return true, "Christmas mutation"
     end
     return false, nil
+end
+
+local function tinselDescribeMetadata(instance)
+    if not instance then return "none" end
+    local parts = {}
+    local ok, attributes = pcall(function() return instance:GetAttributes() end)
+    if ok then
+        for key, value in pairs(attributes) do
+            if #parts >= 5 then break end
+            table.insert(parts, tostring(key) .. "=" .. tostring(value))
+        end
+    end
+    local descendantsOk, descendants = pcall(function() return instance:GetDescendants() end)
+    if descendantsOk then
+        for _, descendant in ipairs(descendants) do
+            if #parts >= 9 then break end
+            if descendant:IsA("StringValue") or descendant:IsA("BoolValue") then
+                table.insert(parts, descendant.Name .. "=" .. tostring(descendant.Value))
+            elseif tinselStringLooksEligible(descendant.Name) then
+                table.insert(parts, descendant.Name)
+            end
+        end
+    end
+    if #parts == 0 then return tostring(instance.Name) .. " (no readable attributes/values)" end
+    return tostring(instance.Name) .. " {" .. table.concat(parts, ", ") .. "}"
 end
 
 local function collectChristmasPlants(now)
@@ -2100,12 +2187,22 @@ local function collectChristmasPlants(now)
         if object:IsA("ProximityPrompt") and object:HasTag("CollectPrompt") then
             promptScanCount += 1
             if object.Enabled then
-                local crop = object.Parent and object.Parent.Parent
-                if crop and crop:IsA("Model") and crop:IsDescendantOf(plants)
-                    and not seen[crop] and crop:FindFirstChild("Variant")
-                    and isTinselEligibleFruit(crop, nil) then
-                    seen[crop] = true
-                    table.insert(candidates, crop)
+                local cursor = object.Parent
+                local fruitModel, plantModel = nil, nil
+                while cursor and cursor ~= plants do
+                    if cursor:IsA("Model") then
+                        fruitModel = fruitModel or cursor
+                    end
+                    if cursor.Parent == plants and cursor:IsA("Model") then
+                        plantModel = cursor
+                        break
+                    end
+                    cursor = cursor.Parent
+                end
+                if plantModel and not seen[plantModel]
+                    and isTinselEligibleFruit(plantModel, fruitModel) then
+                    seen[plantModel] = true
+                    table.insert(candidates, plantModel)
                     promptCandidateCount += 1
                 end
             end
@@ -2119,6 +2216,32 @@ local function collectChristmasPlants(now)
             .. " eligible ripe, " .. excludedRipeCount .. " non-eligible ripe, "
             .. promptScanCount .. " prompts; no eligible collectible plant found | gift "
             .. progress.current .. "/" .. progress.required .. ".")
+        -- Emit a small metadata sample periodically so mismatched live-game
+        -- mutation fields can be identified without flooding the log every scan.
+        if ripeCount > 0 and (not state.lastChristmasEligibilityDiagnostic
+            or now - state.lastChristmasEligibilityDiagnostic >= 15) then
+            state.lastChristmasEligibilityDiagnostic = now
+            local shown = 0
+            for _, plant in ipairs(plants:GetChildren()) do
+                local fruits = plant:IsA("Model") and plant:FindFirstChild("Fruits")
+                if fruits then
+                    for _, fruit in ipairs(fruits:GetChildren()) do
+                        if fruit:IsA("Model") then
+                            local growTime = fruit:GetAttribute("DoneGrowTime")
+                            local weight = fruit:FindFirstChild("Weight")
+                            if type(growTime) == "number" and growTime <= serverTime
+                                and weight and weight:IsA("NumberValue") and weight.Value > 0 then
+                                log("Tinsel metadata sample: plant=" .. tinselDescribeMetadata(plant)
+                                    .. " | fruit=" .. tinselDescribeMetadata(fruit))
+                                shown += 1
+                                if shown >= 3 then break end
+                            end
+                        end
+                    end
+                end
+                if shown >= 3 then break end
+            end
+        end
         return
     end
 
