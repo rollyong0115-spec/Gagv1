@@ -510,7 +510,7 @@ addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("CHRISTMAS GIFTS")
 addToggle("christmasGiftSubmit", "Auto Submit Christmas Gifts", "Requests the Elf's Submit All action; server checks eligible points.")
-addToggle("christmasPlantCollect", "Auto Collect Christmas Plants", "Collects Festive North Star plants from your own plot.")
+addToggle("christmasPlantCollect", "Auto Collect Christmas Plants", "Collects Festive North Star and Festive Nutcracker Grove from your own plot.")
 
 setPage("Garden")
 section("GARDEN AUTOMATION")
@@ -1694,17 +1694,17 @@ end
 
 local function collectChristmasPlants(now)
     if now - state.lastChristmasPlantCollect < 4 then return end
-    if not canCollect() then return end
-
-    local plants = getOwnPlants()
-    -- The user's fresh Cobalt capture confirms this exact live hierarchy.
-    -- Use it as a fallback if the generic Owner-value lookup misses their farm.
-    if not plants then
-        local farmRoot = workspace:FindFirstChild("Farm")
-        local capturedFarm = farmRoot and farmRoot:FindFirstChild("Farm")
-        local important = capturedFarm and capturedFarm:FindFirstChild("Important")
-        plants = important and important:FindFirstChild("Plants_Physical")
+    if not canCollect() then
+        log("Christmas collector paused: " .. (state.pauseReason ~= "" and state.pauseReason or "collection safety check"))
+        return
     end
+
+    -- Prefer the exact hierarchy shown in the user's latest Cobalt capture.
+    local farmRoot = workspace:FindFirstChild("Farm")
+    local capturedFarm = farmRoot and farmRoot:FindFirstChild("Farm")
+    local important = capturedFarm and capturedFarm:FindFirstChild("Important")
+    local capturedPlants = important and important:FindFirstChild("Plants_Physical")
+    local plants = capturedPlants or getOwnPlants()
 
     local collectRemote = findRemote("Crops/Collect")
     if not collectRemote or not collectRemote:IsA("RemoteEvent") then
@@ -1713,30 +1713,26 @@ local function collectChristmasPlants(now)
         return
     end
     if not plants then
-        log("Christmas collector: Plants_Physical folder not found at the owned-farm path.")
+        log("Christmas collector: exact captured Plants_Physical path and owned-farm lookup both missing.")
         state.lastChristmasPlantCollect = now
         return
     end
 
-    -- Only use plant names confirmed by the user's captures / selected Christmas seeds.
     local christmasPlantNames = {
         ["Festive North Star"] = true,
         ["Festive Nutcracker Grove"] = true,
     }
     local candidates = {}
-    local seen = {}
     for _, plant in ipairs(plants:GetChildren()) do
-        if christmasPlantNames[plant.Name] and not seen[plant] then
-            seen[plant] = true
+        if christmasPlantNames[plant.Name] and plant:IsA("Model") then
             candidates[#candidates + 1] = plant
         end
     end
 
     state.lastChristmasPlantCollect = now
     if #candidates == 0 then
-        log("Christmas collector: found " .. #plants:GetChildren()
-            .. " plant(s) in " .. plants:GetFullName()
-            .. ", but none matched the two configured Christmas plant names.")
+        log("Christmas collector: scanned " .. #plants:GetChildren() .. " objects at "
+            .. plants:GetFullName() .. "; neither Festive North Star nor Festive Nutcracker Grove was found.")
         return
     end
 
@@ -1745,10 +1741,12 @@ local function collectChristmasPlants(now)
     for _, plant in ipairs(candidates) do
         if not state.alive or not state.switches.christmasPlantCollect then return end
         local ok, err = pcall(function()
+            -- Exact payload shape from the user's Cobalt capture: one plant Model in an array.
             collectRemote:FireServer({plant})
         end)
         if ok then
             sent += 1
+            log("Christmas collector sent captured {plant} payload for: " .. plant.Name)
         else
             failed += 1
             log("Christmas collect call error for " .. plant.Name .. ": " .. tostring(err))
@@ -1756,9 +1754,9 @@ local function collectChristmasPlants(now)
         task.wait(0.35)
     end
 
-    log("Christmas collector found " .. #candidates .. " plant(s); requests sent: "
-        .. sent .. "; local call errors: " .. failed
-        .. ". Server acceptance is not confirmed.")
+    log("Christmas collector scan: " .. #candidates .. " matching plant(s), "
+        .. sent .. " request(s) sent, " .. failed .. " local error(s). "
+        .. "A sent request does not confirm server-side collection.")
 end
 
 local function collectAnubis(now)
