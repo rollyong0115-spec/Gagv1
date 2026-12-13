@@ -39,7 +39,8 @@ if type(env.GAG_Christmas_Close) == "function" then
     pcall(env.GAG_Christmas_Close)
 end
 
-local CHRISTMAS_COLLECTION_TARGET = 51 -- Stop Christmas plant collection at 51 inventory items.
+local CHRISTMAS_GIFT_SUBMIT_COOLDOWN = 600
+local CHRISTMAS_AUTO_SELL_INTERVAL = 30
 
 local state = {
     alive = true,
@@ -47,8 +48,9 @@ local state = {
     connections = {},
     lastCollect = 0,
     lastAnubisCollect = 0,
-    lastChristmasGiftSubmit = 0,
+    lastChristmasGiftSubmit = -CHRISTMAS_GIFT_SUBMIT_COOLDOWN,
     lastChristmasPlantCollect = 0,
+    lastChristmasAutoSell = 0,
     lastShop = 0,
     lastJump = os.clock(),
     count = 0,
@@ -510,9 +512,10 @@ addToggle("jingleFirework", "Christmas Firework", "Jingle Bells Shop | stock-tri
 addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-section("CHRISTMAS GIFTS")
-addToggle("christmasGiftSubmit", "Auto Submit Christmas Gifts", "Checks the Elf's Submit All action once every 10 minutes; server confirms eligibility.")
-addToggle("christmasPlantCollect", "Auto Collect Christmas Plants", "Stops automatically at 51/250 inventory items; scans your whole farm.")
+section("TINSEL THE ELF")
+addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Collects until the current gift point requirement is complete.")
+addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Submits a completed gift; respects the 10-minute event cooldown.")
+addToggle("christmasAutoSell", "Auto Sell Christmas Plants", "Sells Christmas plants every 30 seconds; pauses while an active gift needs plants.")
 
 setPage("Garden")
 section("GARDEN AUTOMATION")
@@ -1705,44 +1708,75 @@ local function collectAllRipe(now, selectedOnly)
     end
 end
 
+-- Read current/required gift points from the live Tinsel/Christmas event UI.
+-- Never guess a stage or collect against an unknown requirement.
+local function getChristmasGiftProgress()
+    local best = nil
+    local keywords = {"tinsel", "elf", "giftv2", "christmas2026event"}
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+            local textValue = tostring(object.Text or "")
+            if textValue ~= "" then
+                local path = ""
+                pcall(function() path = string.lower(object:GetFullName()) end)
+                local relevant = false
+                for _, keyword in ipairs(keywords) do
+                    if path:find(keyword, 1, true) then relevant = true break end
+                end
+                if relevant then
+                    local current, required = textValue:match("(%d[%d,]*)%s*/%s*(%d[%d,]*)")
+                    current = tonumber(current and current:gsub(",", ""))
+                    required = tonumber(required and required:gsub(",", ""))
+                    if current and required and required > 0 and required <= 1000
+                        and current <= required then
+                        if not best or required > best.required then
+                            best = {current = current, required = required, source = textValue}
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function christmasGiftNeedsPlants()
+    if not state.switches.christmasPlantCollect then return false, nil end
+    local progress = getChristmasGiftProgress()
+    if not progress then
+        return true, nil -- fail safe: don't sell plants while collection is enabled but progress is unreadable
+    end
+    return progress.current < progress.required, progress
+end
+
 local function collectChristmasPlants(now)
     if now - state.lastChristmasPlantCollect < 1 then return end
-
-    if not state.inventoryKnown then
-        state.pauseReason = "Waiting for inventory count; Christmas collection paused"
-        log("Christmas collector paused: inventory count is unavailable.")
+    local needsPlants, progress = christmasGiftNeedsPlants()
+    if not progress then
+        state.pauseReason = "Tinsel progress not detected; gift collection paused"
+        state.lastChristmasPlantCollect = now
         return
     end
-    if state.count >= CHRISTMAS_COLLECTION_TARGET then
-        state.switches.christmasPlantCollect = false
-        state.pauseReason = "Christmas collection target reached (" .. state.count .. "/" .. state.capacity .. ")"
-        log("Christmas plant collection stopped: target reached (" .. state.count .. "/" .. state.capacity .. ").")
+    if not needsPlants then
+        state.pauseReason = "Current Tinsel gift complete (" .. progress.current .. "/" .. progress.required .. ")"
         return
     end
-    if state.count >= state.capacity then
-        state.switches.christmasPlantCollect = false
-        state.pauseReason = "Inventory full"
-        log("Christmas collector stopped: inventory full (" .. state.count .. "/" .. state.capacity .. ").")
-        return
-    end
+    if not canCollect() then return end
 
     local plants = getOwnPlants()
     local collectRemote = findRemote("Crops/Collect")
     if not collectRemote or not collectRemote:IsA("RemoteEvent") then
         state.pauseReason = "Christmas collect remote unavailable"
-        log("Christmas collector: GameEvents.Crops.Collect was not found.")
         return
     end
     if not plants then
-        log("Christmas collector: your farm Plants_Physical folder was not found.")
+        log("Tinsel collector: your farm Plants_Physical folder was not found.")
         state.lastChristmasPlantCollect = now
         return
     end
 
-    local cropList = {}
-    local seen = {}
-    local promptCount = 0
-    local promptScanCount = 0
+    local cropList, seen = {}, {}
+    local promptCount, promptScanCount = 0, 0
     for _, object in ipairs(plants:GetDescendants()) do
         if object:IsA("ProximityPrompt") and object:HasTag("CollectPrompt") then
             promptScanCount += 1
@@ -1760,25 +1794,45 @@ local function collectChristmasPlants(now)
 
     state.lastChristmasPlantCollect = now
     if #cropList == 0 then
-        log("Christmas whole-plot scan: checked " .. promptScanCount
-            .. " CollectPrompt(s); no enabled collectible crops found on your plot.")
+        log("Tinsel whole-plot scan: checked " .. promptScanCount
+            .. " CollectPrompt(s); no enabled collectible crops found.")
         return
     end
 
-    -- Send one crop reference at a time, then let the inventory UI replicate
-    -- before the next pass. This reduces overshoot near the 51-item target.
     local ok, err = pcall(function()
         collectRemote:FireServer({cropList[1]})
     end)
     if ok then
         state.fruitRequests += 1
-        log("Christmas collector sent 1 crop request (" .. state.count .. "/"
-            .. CHRISTMAS_COLLECTION_TARGET .. " target). " .. promptCount
-            .. " enabled prompt(s) found; inventory will be checked again before the next request.")
+        log("Tinsel collector sent 1 crop request | gift progress "
+            .. progress.current .. "/" .. progress.required .. " | "
+            .. promptCount .. " enabled prompt(s) found.")
     else
-        log("Christmas whole-plot collection failed locally: " .. tostring(err))
+        log("Tinsel collection request failed locally: " .. tostring(err))
     end
 end
+
+local function autoSellChristmasPlants(now)
+    if not state.switches.christmasAutoSell then return end
+    if now - state.lastChristmasAutoSell < CHRISTMAS_AUTO_SELL_INTERVAL then return end
+
+    local needsPlants, progress = christmasGiftNeedsPlants()
+    if state.switches.christmasPlantCollect and (needsPlants or not progress) then
+        state.lastLog = "Auto Sell paused: Tinsel gift collection has priority."
+        return
+    end
+
+    local sellRemote = findRemote("Events/Christmas2026Event/ChristmasSellInventoryRE")
+    if not sellRemote or not sellRemote:IsA("RemoteEvent") then
+        state.pauseReason = "Christmas sell-all remote unavailable"
+        return
+    end
+    state.lastChristmasAutoSell = now
+    local ok, err = pcall(function() sellRemote:FireServer() end)
+    log(ok and "Auto Sell: Christmas sell-all request sent."
+        or "Auto Sell request failed locally: " .. tostring(err))
+end
+
 local function collectAnubis(now)
     if now - state.lastAnubisCollect < 5 then return end
     if not canCollect() then return end
@@ -2200,21 +2254,24 @@ task.spawn(function()
             end
         end
 
-        -- User-captured Christmas Gift V2 action: SubmitAll takes no arguments.
-        -- Respect the event turn-in cooldown: attempt SubmitAll no more than once
-        -- every 10 minutes. The server remains authoritative for eligibility.
+        -- Submit only when the live Tinsel progress reads complete.
         if state.switches.christmasGiftSubmit
-            and now - state.lastChristmasGiftSubmit >= 600 then
-            local submitAll = findRemote("Events/Christmas2026Event/ChristmasGiftV2_SubmitAll")
-            if submitAll and submitAll:IsA("RemoteEvent") then
-                state.lastChristmasGiftSubmit = now
-                local ok = pcall(function() submitAll:FireServer() end)
-                log(ok and "Christmas Gift SubmitAll request sent. Check the event UI for server-confirmed progress."
-                    or "Christmas Gift SubmitAll request failed.")
-            else
-                state.pauseReason = "Christmas Gift SubmitAll remote not found"
+            and now - state.lastChristmasGiftSubmit >= CHRISTMAS_GIFT_SUBMIT_COOLDOWN then
+            local progress = getChristmasGiftProgress()
+            if progress and progress.current >= progress.required then
+                local submitAll = findRemote("Events/Christmas2026Event/ChristmasGiftV2_SubmitAll")
+                if submitAll and submitAll:IsA("RemoteEvent") then
+                    state.lastChristmasGiftSubmit = now
+                    local ok = pcall(function() submitAll:FireServer() end)
+                    log(ok and ("Tinsel SubmitAll request sent | " .. progress.current .. "/" .. progress.required .. ".")
+                        or "Tinsel SubmitAll request failed.")
+                else
+                    state.pauseReason = "Christmas Gift SubmitAll remote not found"
+                end
             end
         end
+
+        autoSellChristmasPlants(now)
 
         if state.switches.jump and now - state.lastJump >= 300 then
             state.lastJump = now
