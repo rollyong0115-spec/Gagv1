@@ -1645,63 +1645,68 @@ local function collectChristmasPlants(now)
     if not canCollect() then return end
 
     local plants = getOwnPlants()
+    -- The user's fresh Cobalt capture confirms this exact live hierarchy.
+    -- Use it as a fallback if the generic Owner-value lookup misses their farm.
+    if not plants then
+        local farmRoot = workspace:FindFirstChild("Farm")
+        local capturedFarm = farmRoot and farmRoot:FindFirstChild("Farm")
+        local important = capturedFarm and capturedFarm:FindFirstChild("Important")
+        plants = important and important:FindFirstChild("Plants_Physical")
+    end
+
     local collectRemote = findRemote("Crops/Collect")
     if not collectRemote or not collectRemote:IsA("RemoteEvent") then
         state.pauseReason = "Christmas collect remote unavailable"
+        log("Christmas collector: GameEvents.Crops.Collect was not found.")
+        return
+    end
+    if not plants then
+        log("Christmas collector: Plants_Physical folder not found at the owned-farm path.")
+        state.lastChristmasPlantCollect = now
         return
     end
 
-    -- Cobalt showed the submitted crop being resolved through getnilinstances().
-    -- DebugIds are session-specific, so discover current instances by the
-    -- confirmed plant names instead of hardcoding the captured DebugId.
+    -- Only use plant names confirmed by the user's captures / selected Christmas seeds.
     local christmasPlantNames = {
         ["Festive North Star"] = true,
         ["Festive Nutcracker Grove"] = true,
     }
     local candidates = {}
     local seen = {}
-    local function addCandidate(instance)
-        if instance and christmasPlantNames[instance.Name] and not seen[instance] then
-            seen[instance] = true
-            candidates[#candidates + 1] = instance
-        end
-    end
-
-    -- First check the normal owned-plot hierarchy.
-    if plants then
-        for _, plant in ipairs(plants:GetChildren()) do
-            addCandidate(plant)
-        end
-    end
-
-    -- Then check executor-exposed nil instances, matching the user's capture.
-    if type(getnilinstances) == "function" then
-        local ok, nilInstances = pcall(getnilinstances)
-        if ok and type(nilInstances) == "table" then
-            for _, instance in ipairs(nilInstances) do
-                addCandidate(instance)
-            end
+    for _, plant in ipairs(plants:GetChildren()) do
+        if christmasPlantNames[plant.Name] and not seen[plant] then
+            seen[plant] = true
+            candidates[#candidates + 1] = plant
         end
     end
 
     state.lastChristmasPlantCollect = now
     if #candidates == 0 then
-        log("Christmas collector found no current Festive North Star/Nutcracker instances. Open the Christmas plot and rescan.")
+        log("Christmas collector: found " .. #plants:GetChildren()
+            .. " plant(s) in " .. plants:GetFullName()
+            .. ", but none matched the two configured Christmas plant names.")
         return
     end
 
-    local submitted = 0
+    local sent = 0
+    local failed = 0
     for _, plant in ipairs(candidates) do
         if not state.alive or not state.switches.christmasPlantCollect then return end
-        local ok = pcall(function()
+        local ok, err = pcall(function()
             collectRemote:FireServer({plant})
         end)
-        if ok then submitted += 1 end
+        if ok then
+            sent += 1
+        else
+            failed += 1
+            log("Christmas collect call error for " .. plant.Name .. ": " .. tostring(err))
+        end
         task.wait(0.35)
     end
 
-    log("Christmas collector sent " .. submitted .. "/" .. #candidates
-        .. " collection request(s). Server acceptance is not confirmed.")
+    log("Christmas collector found " .. #candidates .. " plant(s); requests sent: "
+        .. sent .. "; local call errors: " .. failed
+        .. ". Server acceptance is not confirmed.")
 end
 
 local function collectAnubis(now)
