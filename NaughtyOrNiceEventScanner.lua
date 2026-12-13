@@ -190,6 +190,51 @@ local function scan()
     end
 
     add("")
+    add("[SECTION] LIVE MRS. CLAUS REQUEST NOTIFICATIONS")
+    local requestHits = 0
+    for _, obj in ipairs(playerGui:GetDescendants()) do
+        local t = readText(obj)
+        local lt = lower(t)
+        if t ~= "" and (string.find(lt, "mrs. claus", 1, true) or string.find(lt, "wants", 1, true)
+            or string.find(lt, "kg+", 1, true) or string.find(lt, "naughty or nice", 1, true)) then
+            requestHits += 1
+            add("[LIVE REQUEST] [" .. (visibleInTree(obj) and "VISIBLE" or "HIDDEN") .. "] "
+                .. pathOf(obj) .. " | " .. t)
+        end
+    end
+    add("Live request notification matches=" .. requestHits)
+
+    add("")
+    add("[SECTION] ALL TEXT UNDER NAUGHTY OR NICE WORLD MODEL")
+    local eventModel = workspace:FindFirstChild("Interaction")
+    eventModel = eventModel and eventModel:FindFirstChild("NaughtyOrNiceModel")
+    if eventModel then
+        add("[EVENT MODEL] " .. pathOf(eventModel))
+        local modelTextCount = 0
+        for _, obj in ipairs(eventModel:GetDescendants()) do
+            local t = readText(obj)
+            if t ~= "" then
+                modelTextCount += 1
+                recordText(obj, "Workspace")
+            end
+            if obj:IsA("BasePart") then
+                local attrs = obj:GetAttributes()
+                for key, value in pairs(attrs) do
+                    local lk = lower(key)
+                    if string.find(lk, "name", 1, true) or string.find(lk, "fruit", 1, true)
+                        or string.find(lk, "rank", 1, true) or string.find(lk, "require", 1, true)
+                        or string.find(lk, "weight", 1, true) then
+                        add("[MODEL ATTRIBUTE] " .. pathOf(obj) .. " | " .. key .. "=" .. tostring(value))
+                    end
+                end
+            end
+        end
+        add("Text objects under event model=" .. modelTextCount)
+    else
+        add("Workspace.Interaction.NaughtyOrNiceModel was not found.")
+    end
+
+    add("")
     add("[SECTION] WORLD BOARD / SURFACE GUI / BILLBOARD GUI")
     local worldRoots = {}
     for _, obj in ipairs(workspace:GetDescendants()) do
