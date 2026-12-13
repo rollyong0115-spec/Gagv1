@@ -49,6 +49,7 @@ local state = {
     lastCollect = 0,
     lastAnubisCollect = 0,
     lastChristmasGiftSubmit = -CHRISTMAS_GIFT_SUBMIT_COOLDOWN,
+    christmasCollectPausedAfterSubmit = false,
     lastChristmasPlantCollect = 0,
     lastChristmasAutoSell = 0,
     lastShop = 0,
@@ -425,7 +426,10 @@ local function addToggle(key, title, description, parent)
         toggleButton.Text = state.switches[key] and "ON" or "OFF"
         toggleButton.BackgroundColor3 = state.switches[key] and colors.accent or colors.tile
 
-        if key == "anubis" and state.switches[key] then
+        if key == "christmasPlantCollect" and not state.switches[key] then
+            state.christmasCollectPausedAfterSubmit = false
+            log("Tinsel collector reset. Turn Auto Collect Gift Plants ON again for the next gift.")
+        elseif key == "anubis" and state.switches[key] then
             state.anubisDone = false
             state.pendingSubmit = nil
             log("Anubis automation enabled.")
@@ -513,7 +517,7 @@ addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered",
 addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("TINSEL THE ELF")
-addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Collects until the current gift point requirement is complete.")
+addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Stops after a gift submission; toggle OFF/ON to start the next gift.")
 addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Submits a completed gift; respects the 10-minute event cooldown.")
 addToggle("christmasAutoSell", "Auto Sell Christmas Plants", "Sells Christmas plants every 30 seconds; pauses while an active gift needs plants.")
 
@@ -1757,6 +1761,10 @@ local function christmasGiftNeedsPlants()
 end
 
 local function collectChristmasPlants(now)
+    if state.christmasCollectPausedAfterSubmit then
+        state.pauseReason = "Tinsel submission sent; collector paused until toggled OFF/ON"
+        return
+    end
     if now - state.lastChristmasPlantCollect < 1 then return end
 
     -- Keep the proven whole-plot collector running even when the Tinsel UI
@@ -2274,8 +2282,16 @@ task.spawn(function()
                 local progressText = progress
                     and (progress.current .. "/" .. progress.required)
                     or "progress UI unreadable"
-                log(ok and ("Tinsel SubmitAll request sent | pre-submit progress " .. progressText .. ".")
-                    or "Tinsel SubmitAll request failed.")
+                if ok then
+                    -- The UI may reset to 0/new requirement after SubmitAll.
+                    -- Latch the collector so it doesn't immediately start gathering
+                    -- for the next gift until the user deliberately re-arms it.
+                    state.christmasCollectPausedAfterSubmit = true
+                    log("Tinsel SubmitAll request sent | pre-submit progress " .. progressText
+                        .. " | Auto Collect paused. Toggle it OFF/ON for the next gift.")
+                else
+                    log("Tinsel SubmitAll request failed.")
+                end
             else
                 state.pauseReason = "Christmas Gift SubmitAll remote not found"
             end
