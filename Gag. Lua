@@ -1758,13 +1758,11 @@ end
 
 local function collectChristmasPlants(now)
     if now - state.lastChristmasPlantCollect < 1 then return end
+
+    -- Keep the proven whole-plot collector running even when the Tinsel UI
+    -- cannot be read. Only a positively detected completed requirement stops it.
     local needsPlants, progress = christmasGiftNeedsPlants()
-    if not progress then
-        state.pauseReason = "Tinsel progress not detected; gift collection paused"
-        state.lastChristmasPlantCollect = now
-        return
-    end
-    if not needsPlants then
+    if progress and not needsPlants then
         state.pauseReason = "Current Tinsel gift complete (" .. progress.current .. "/" .. progress.required .. ")"
         return
     end
@@ -1811,9 +1809,11 @@ local function collectChristmasPlants(now)
     end)
     if ok then
         state.fruitRequests += 1
+        local progressText = progress
+            and (progress.current .. "/" .. progress.required)
+            or "unavailable; collector fallback active"
         log("Tinsel collector sent 1 crop request | gift progress "
-            .. progress.current .. "/" .. progress.required .. " | "
-            .. promptCount .. " enabled prompt(s) found.")
+            .. progressText .. " | " .. promptCount .. " enabled prompt(s) found.")
     else
         log("Tinsel collection request failed locally: " .. tostring(err))
     end
