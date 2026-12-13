@@ -2103,25 +2103,9 @@ end
 local function collectChristmasPlants(now)
     if now - state.lastChristmasPlantCollect < 1 then return end
 
-    local eventFinished, finishReason = isTinselEventFinished()
-    if eventFinished then
-        state.pauseReason = finishReason
-        return
-    end
-
-    local eventAvailable, eventStatus = isTinselEventAvailable()
-    if not eventAvailable then
-        state.pauseReason = eventStatus
-        return
-    end
-
-    local progress = getChristmasGiftProgress()
-    if not progress then
-        state.pauseReason = "Waiting for Tinsel's current gift requirement"
-        return
-    end
-    if progress.current >= progress.required then
-        state.pauseReason = "Tinsel gift complete (" .. progress.current .. "/" .. progress.required .. "); waiting for next gift"
+    local needsPlants, progress = christmasGiftNeedsPlants()
+    if progress and not needsPlants then
+        state.pauseReason = "Current Tinsel gift complete (" .. progress.current .. "/" .. progress.required .. ")"
         return
     end
     if not canCollect() then return end
@@ -2138,41 +2122,33 @@ local function collectChristmasPlants(now)
         return
     end
 
+    -- Use the same plant-level ripe-fruit detection as the main All-Ripe collector.
+    -- The prompt-only scan missed plants whose CollectPrompt was absent/disabled.
     local serverTime = workspace:GetServerTimeNow()
     local candidates, seen = {}, {}
     local plantCount, fruitCount, ripeCount = 0, 0, 0
-    local eligibleFruitCount, excludedRipeCount = 0, 0
-    local eligibleByType = {}
 
     for _, plant in ipairs(plants:GetChildren()) do
         if plant:IsA("Model") then
             local fruits = plant:FindFirstChild("Fruits")
             if fruits then
                 plantCount += 1
-                local hasEligibleRipeFruit = false
+                local hasRipeFruit = false
                 for _, fruit in ipairs(fruits:GetChildren()) do
                     if fruit:IsA("Model") then
                         fruitCount += 1
                         local growTime = fruit:GetAttribute("DoneGrowTime")
                         local weight = fruit:FindFirstChild("Weight")
-                        local ripe = type(growTime) == "number"
+                        if type(growTime) == "number"
                             and growTime <= serverTime
                             and weight and weight:IsA("NumberValue")
-                            and weight.Value > 0
-                        if ripe then
+                            and weight.Value > 0 then
                             ripeCount += 1
-                            local eligible, reason = isTinselEligibleFruit(plant, fruit)
-                            if eligible then
-                                eligibleFruitCount += 1
-                                eligibleByType[plant.Name] = (eligibleByType[plant.Name] or 0) + 1
-                                hasEligibleRipeFruit = true
-                            else
-                                excludedRipeCount += 1
-                            end
+                            hasRipeFruit = true
                         end
                     end
                 end
-                if hasEligibleRipeFruit and not seen[plant] then
+                if hasRipeFruit and not seen[plant] then
                     seen[plant] = true
                     table.insert(candidates, plant)
                 end
@@ -2180,29 +2156,18 @@ local function collectChristmasPlants(now)
         end
     end
 
-    -- Prompt fallback is also subject to Tinsel eligibility; it must never
-    -- re-introduce ordinary non-festive crops excluded by the primary scan.
+    -- Keep the prompt-based route as a fallback for crop models that don't expose
+    -- the standard Fruits folder, while deduplicating against plant-level matches.
     local promptScanCount, promptCandidateCount = 0, 0
     for _, object in ipairs(plants:GetDescendants()) do
         if object:IsA("ProximityPrompt") and object:HasTag("CollectPrompt") then
             promptScanCount += 1
             if object.Enabled then
-                local cursor = object.Parent
-                local fruitModel, plantModel = nil, nil
-                while cursor and cursor ~= plants do
-                    if cursor:IsA("Model") then
-                        fruitModel = fruitModel or cursor
-                    end
-                    if cursor.Parent == plants and cursor:IsA("Model") then
-                        plantModel = cursor
-                        break
-                    end
-                    cursor = cursor.Parent
-                end
-                if plantModel and not seen[plantModel]
-                    and isTinselEligibleFruit(plantModel, fruitModel) then
-                    seen[plantModel] = true
-                    table.insert(candidates, plantModel)
+                local crop = object.Parent and object.Parent.Parent
+                if crop and crop:IsA("Model") and crop:IsDescendantOf(plants)
+                    and not seen[crop] and crop:FindFirstChild("Variant") then
+                    seen[crop] = true
+                    table.insert(candidates, crop)
                     promptCandidateCount += 1
                 end
             end
@@ -2212,36 +2177,8 @@ local function collectChristmasPlants(now)
     state.lastChristmasPlantCollect = now
     if #candidates == 0 then
         log("Tinsel scan: " .. plantCount .. " plant(s), " .. fruitCount
-            .. " fruit(s), " .. ripeCount .. " ripe total, " .. eligibleFruitCount
-            .. " eligible ripe, " .. excludedRipeCount .. " non-eligible ripe, "
-            .. promptScanCount .. " prompts; no eligible collectible plant found | gift "
-            .. progress.current .. "/" .. progress.required .. ".")
-        -- Emit a small metadata sample periodically so mismatched live-game
-        -- mutation fields can be identified without flooding the log every scan.
-        if ripeCount > 0 and (not state.lastChristmasEligibilityDiagnostic
-            or now - state.lastChristmasEligibilityDiagnostic >= 15) then
-            state.lastChristmasEligibilityDiagnostic = now
-            local shown = 0
-            for _, plant in ipairs(plants:GetChildren()) do
-                local fruits = plant:IsA("Model") and plant:FindFirstChild("Fruits")
-                if fruits then
-                    for _, fruit in ipairs(fruits:GetChildren()) do
-                        if fruit:IsA("Model") then
-                            local growTime = fruit:GetAttribute("DoneGrowTime")
-                            local weight = fruit:FindFirstChild("Weight")
-                            if type(growTime) == "number" and growTime <= serverTime
-                                and weight and weight:IsA("NumberValue") and weight.Value > 0 then
-                                log("Tinsel metadata sample: plant=" .. tinselDescribeMetadata(plant)
-                                    .. " | fruit=" .. tinselDescribeMetadata(fruit))
-                                shown += 1
-                                if shown >= 3 then break end
-                            end
-                        end
-                    end
-                end
-                if shown >= 3 then break end
-            end
-        end
+            .. " fruit model(s), " .. ripeCount .. " ripe fruit(s), "
+            .. promptScanCount .. " CollectPrompt(s); no collectible plant found.")
         return
     end
 
@@ -2264,16 +2201,13 @@ local function collectChristmasPlants(now)
         end
     end
 
-    local typeSummary = {}
-    for plantName, count in pairs(eligibleByType) do
-        table.insert(typeSummary, plantName .. "=" .. count)
-    end
-    table.sort(typeSummary)
-    log("Tinsel eligible scan sent " .. sent .. "/" .. #candidates
-        .. " plant request(s) | eligible ripe fruit " .. eligibleFruitCount
-        .. " | excluded ordinary ripe " .. excludedRipeCount
-        .. " | types: " .. (#typeSummary > 0 and table.concat(typeSummary, ", ") or "prompt fallback")
-        .. " | " .. eventStatus .. " | gift " .. progress.current .. "/" .. progress.required
+    local progressText = progress
+        and (progress.current .. "/" .. progress.required)
+        or "unavailable; collector fallback active"
+    log("Tinsel plant scan sent " .. sent .. "/" .. #candidates
+        .. " request(s) | " .. ripeCount .. " ripe fruit(s) across "
+        .. plantCount .. " plant(s) | " .. promptCandidateCount
+        .. " prompt fallback(s) | gift progress " .. progressText
         .. (failed > 0 and (" | failed " .. failed) or "") .. ".")
 end
 
