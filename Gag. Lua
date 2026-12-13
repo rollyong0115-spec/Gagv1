@@ -51,6 +51,9 @@ local state = {
     lastChristmasGiftSubmit = -CHRISTMAS_GIFT_SUBMIT_COOLDOWN,
     christmasCollectPausedAfterSubmit = false,
     christmasEventFinished = false,
+    christmasGiftCycleCompleteAt = nil,
+    christmasCompletedGiftCurrent = nil,
+    christmasCompletedGiftRequired = nil,
     lastChristmasPlantCollect = 0,
     lastChristmasAutoSell = 0,
     lastShop = 0,
@@ -1810,6 +1813,69 @@ local function isTinselEventFinished()
     return false, nil
 end
 
+-- Detect the in-world "Complete!" banner shown over the Christmas event area.
+-- It may be a BillboardGui/SurfaceGui in Workspace rather than PlayerGui.
+local function hasTinselGiftCompleteBanner()
+    for _, object in ipairs(workspace:GetDescendants()) do
+        if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+            local textValue = string.lower(tostring(object.Text or "")):gsub("%s+", " ")
+            if textValue:find("complete", 1, true) then
+                local path = ""
+                pcall(function() path = string.lower(object:GetFullName()) end)
+                if path:find("christmas", 1, true)
+                    or path:find("tinsel", 1, true)
+                    or path:find("gift", 1, true) then
+                    return true, tostring(object.Text), path
+                end
+            end
+        end
+    end
+    return false, nil, nil
+end
+
+-- A completed gift pauses collection until the next random gift appears.
+-- The event's gift cycle is approximately 10 minutes; a changed progress value
+-- can release the pause sooner, otherwise use the 10-minute cycle as fallback.
+local function isTinselGiftCyclePaused(now, progress)
+    local bannerFound, bannerText = hasTinselGiftCompleteBanner()
+    if bannerFound and not state.christmasGiftCycleCompleteAt then
+        state.christmasGiftCycleCompleteAt = now
+        state.christmasCompletedGiftCurrent = progress and progress.current or nil
+        state.christmasCompletedGiftRequired = progress and progress.required or nil
+        log("Tinsel gift marked complete (" .. bannerText .. "); waiting for next 10-minute gift cycle.")
+    end
+
+    if not state.christmasGiftCycleCompleteAt then
+        return false, nil
+    end
+
+    if progress and state.christmasCompletedGiftRequired then
+        local changedGift = progress.required ~= state.christmasCompletedGiftRequired
+            or (state.christmasCompletedGiftCurrent
+                and progress.current < state.christmasCompletedGiftCurrent)
+        if changedGift and progress.current < progress.required then
+            state.christmasGiftCycleCompleteAt = nil
+            state.christmasCompletedGiftCurrent = nil
+            state.christmasCompletedGiftRequired = nil
+            log("Tinsel next gift detected (" .. progress.current .. "/" .. progress.required .. "); collection resumed.")
+            return false, nil
+        end
+    end
+
+    local elapsed = now - state.christmasGiftCycleCompleteAt
+    if elapsed >= 600 then
+        state.christmasGiftCycleCompleteAt = nil
+        state.christmasCompletedGiftCurrent = nil
+        state.christmasCompletedGiftRequired = nil
+        log("Tinsel 10-minute gift cycle elapsed; checking the next random requirement.")
+        return false, nil
+    end
+
+    local remaining = math.max(0, math.ceil(600 - elapsed))
+    return true, string.format("Tinsel gift complete; waiting for next cycle (%02d:%02d)",
+        math.floor(remaining / 60), remaining % 60)
+end
+
 -- Detect the actual Tinsel the Elf NPC shown in the live event, plus its event UI.
 local function isTinselEventAvailable()
     local interaction = workspace:FindFirstChild("Interaction")
@@ -1853,6 +1919,11 @@ local function collectChristmasPlants(now)
     end
 
     local needsPlants, progress = christmasGiftNeedsPlants()
+    local giftCyclePaused, giftPauseReason = isTinselGiftCyclePaused(now, progress)
+    if giftCyclePaused then
+        state.pauseReason = giftPauseReason
+        return
+    end
     if progress and not needsPlants then
         state.pauseReason = "Current Tinsel gift complete (" .. progress.current .. "/" .. progress.required .. ")"
         return
