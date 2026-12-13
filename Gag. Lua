@@ -39,7 +39,7 @@ if type(env.GAG_Christmas_Close) == "function" then
     pcall(env.GAG_Christmas_Close)
 end
 
-local CHRISTMAS_GIFT_SUBMIT_COOLDOWN = 600
+local CHRISTMAS_GIFT_SUBMIT_COOLDOWN = 5
 local CHRISTMAS_AUTO_SELL_INTERVAL = 30
 
 local state = {
@@ -518,7 +518,7 @@ addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("TINSEL THE ELF")
 addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Stops after a gift submission; toggle OFF/ON to start the next gift.")
-addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Submits a completed gift; respects the 10-minute event cooldown.")
+addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Retries SubmitAll every 5 seconds while enabled until the gift accepts plants.")
 addToggle("christmasAutoSell", "Auto Sell Christmas Plants", "Sells Christmas plants every 30 seconds; pauses while an active gift needs plants.")
 
 setPage("Garden")
@@ -2269,9 +2269,11 @@ task.spawn(function()
             end
         end
 
-        -- SubmitAll is the action that sends eligible inventory plants to Tinsel.
-        -- Do not wait for the progress bar to reach its target: that bar can remain
-        -- at 0/required until this request is sent, creating a circular trigger.
+        -- SubmitAll sends eligible inventory plants to Tinsel. Retry periodically:
+        -- an early request may arrive before eligible plants are ready, and a long
+        -- event-duration cooldown would prevent a later successful submission.
+        -- Do not wait for the progress bar to reach its target; it may stay at
+        -- 0/required until this request is accepted.
         if state.switches.christmasGiftSubmit
             and now - state.lastChristmasGiftSubmit >= CHRISTMAS_GIFT_SUBMIT_COOLDOWN then
             local submitAll = findRemote("Events/Christmas2026Event/ChristmasGiftV2_SubmitAll")
