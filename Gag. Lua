@@ -517,7 +517,7 @@ addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered",
 addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("TINSEL THE ELF")
-addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Stops after a gift submission; toggle OFF/ON to start the next gift.")
+addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Runs while Tinsel is detected and pauses only when the live gift requirement is complete.")
 addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 3 minutes while enabled.")
 addToggle("christmasAutoSell", "Auto Sell Christmas Plants", "Sells Christmas plants every 30 seconds; pauses while an active gift needs plants.")
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
@@ -1761,12 +1761,31 @@ local function christmasGiftNeedsPlants()
     return progress.current < progress.required, progress
 end
 
+-- Detect Tinsel from the live event NPC or its dedicated event UI.
+local function isTinselEventAvailable()
+    local interaction = workspace:FindFirstChild("Interaction")
+    local eventModel = interaction and interaction:FindFirstChild("Christmas2026EventModel")
+    local santa = eventModel and eventModel:FindFirstChild("Santa Steven", true)
+    if santa then return true, "Santa Steven NPC detected" end
+
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        local path = ""
+        pcall(function() path = string.lower(object:GetFullName()) end)
+        if path:find("christmas2026event", 1, true) then
+            return true, "Christmas event UI detected"
+        end
+    end
+    return false, "Tinsel NPC/event UI not detected"
+end
+
 local function collectChristmasPlants(now)
-    if state.christmasCollectPausedAfterSubmit then
-        state.pauseReason = "Tinsel submission sent; collector paused until toggled OFF/ON"
+    if now - state.lastChristmasPlantCollect < 1 then return end
+
+    local eventAvailable, eventStatus = isTinselEventAvailable()
+    if not eventAvailable then
+        state.pauseReason = eventStatus
         return
     end
-    if now - state.lastChristmasPlantCollect < 1 then return end
 
     local needsPlants, progress = christmasGiftNeedsPlants()
     if progress and not needsPlants then
@@ -1849,7 +1868,7 @@ local function collectChristmasPlants(now)
 
     local sent, failed = 0, 0
     for _, plant in ipairs(candidates) do
-        if not state.alive or state.christmasCollectPausedAfterSubmit then break end
+        if not state.alive then break end
         if not canCollect() then break end
         if plant and plant.Parent then
             local ok, err = pcall(function()
@@ -1872,7 +1891,8 @@ local function collectChristmasPlants(now)
     log("Tinsel plant scan sent " .. sent .. "/" .. #candidates
         .. " request(s) | " .. ripeCount .. " ripe fruit(s) across "
         .. plantCount .. " plant(s) | " .. promptCandidateCount
-        .. " prompt fallback(s) | gift progress " .. progressText
+        .. " prompt fallback(s) | " .. eventStatus
+        .. " | gift progress " .. progressText
         .. (failed > 0 and (" | failed " .. failed) or "") .. ".")
 end
 
@@ -2334,14 +2354,14 @@ task.spawn(function()
                     and (progress.current .. "/" .. progress.required)
                     or "progress UI unreadable"
                 if ok then
-                    -- The UI may reset to 0/new requirement after SubmitAll.
-                    -- Latch the collector so it doesn't immediately start gathering
-                    -- for the next gift until the user deliberately re-arms it.
-                    state.christmasCollectPausedAfterSubmit = true
-                    log("Tinsel SubmitAll request sent | pre-submit progress " .. progressText
-                        .. " | Auto Collect paused. Toggle it OFF/ON for the next gift.")
+                    -- A local FireServer call is not proof of server acceptance.
+                    -- Keep collection governed by the live gift progress instead of
+                    -- pausing on every request; a changed/reset progress is the
+                    -- observable confirmation that Tinsel advanced to another gift.
+                    log("Tinsel SubmitAll request fired | pre-submit progress " .. progressText
+                        .. " | waiting for live Tinsel progress update.")
                 else
-                    log("Tinsel SubmitAll request failed.")
+                    log("Tinsel SubmitAll request failed locally.")
                 end
             else
                 state.pauseReason = "Christmas Gift SubmitAll remote not found"
