@@ -45,6 +45,7 @@ local state = {
     connections = {},
     lastCollect = 0,
     lastAnubisCollect = 0,
+    lastChristmasGiftSubmit = 0,
     lastShop = 0,
     lastJump = os.clock(),
     count = 0,
@@ -506,6 +507,8 @@ addToggle("jingleFirework", "Christmas Firework", "Jingle Bells Shop | stock-tri
 addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+section("CHRISTMAS GIFTS")
+addToggle("christmasGiftSubmit", "Auto Submit Christmas Gifts", "Requests the Elf's Submit All action; server checks eligible points.")
 
 setPage("Garden")
 section("GARDEN AUTOMATION")
@@ -2049,6 +2052,22 @@ task.spawn(function()
             end
             for _, item in ipairs(christmasShopItems) do
                 runChristmasShopItem(item, now)
+            end
+        end
+
+        -- User-captured Christmas Gift V2 action: SubmitAll takes no arguments.
+        -- A conservative cooldown prevents repeated remote spam; the server
+        -- remains authoritative for the 200-point requirement and reward.
+        if state.switches.christmasGiftSubmit
+            and now - state.lastChristmasGiftSubmit >= 10 then
+            local submitAll = findRemote("Events/Christmas2026Event/ChristmasGiftV2_SubmitAll")
+            if submitAll and submitAll:IsA("RemoteEvent") then
+                state.lastChristmasGiftSubmit = now
+                local ok = pcall(function() submitAll:FireServer() end)
+                log(ok and "Christmas Gift SubmitAll request sent. Check the event UI for server-confirmed progress."
+                    or "Christmas Gift SubmitAll request failed.")
+            else
+                state.pauseReason = "Christmas Gift SubmitAll remote not found"
             end
         end
 
