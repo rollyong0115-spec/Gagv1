@@ -1640,26 +1640,49 @@ end
 
 local function stockCount(stock)
     if not stock or not stock:IsA("TextLabel") then return 0 end
-    local number = stock.Text:match("(%d+)")
-    return tonumber(number) or 0
+    local number = stock.Text:match("(%d[%d,]*)")
+    return tonumber(number and number:gsub(",", "")) or 0
 end
 
--- Track stock levels separately for seeds, gear, and eggs.
--- Buy once when an item first appears in stock, then again only when its
--- visible stock count increases (restock), not on every polling pass.
+local function shopItemAvailability(card)
+    local buyFrame = card and card:FindFirstChild("Frame")
+    local shecklesBuy = buyFrame and buyFrame:FindFirstChild("Sheckles_Buy")
+    local inStock = shecklesBuy and shecklesBuy:FindFirstChild("In_Stock")
+    local noStock = shecklesBuy and shecklesBuy:FindFirstChild("No_Stock")
+    if inStock and inStock:IsA("GuiObject") then
+        return inStock.Visible and not (noStock and noStock:IsA("GuiObject") and noStock.Visible)
+    end
+    return true
+end
+
+-- Normal shop roots and stock labels confirmed by the in-game UI scan:
+-- Seed_Shop / Gear_Shop / PetEggShop; item stock label is Main_Frame.Stock_Text.
+-- Buy only when the card's Sheckles_Buy.In_Stock indicator is visible.
 local normalShopCache = {}
 local lastNormalShopBuy = {}
 local lastNormalShopStock = {}
 local normalShopRootByKind = {}
+local normalShopDiagnosticAt = {}
 local NORMAL_SHOP_CACHE_REFRESH = 1
-local NORMAL_SHOP_ITEM_COOLDOWN = 1
+local NORMAL_SHOP_ITEM_COOLDOWN = 2
 
 local function runShop(kind, now)
-    local rootName = kind == "seeds" and "Seed_Shop"
-        or (kind == "gear" and "Gear_Shop" or "PetShop_UI")
-    local root = playerGui:FindFirstChild(rootName)
+    local rootNames = {
+        seeds = {"Seed_Shop"},
+        gear = {"Gear_Shop"},
+        eggs = {"PetEggShop", "PetShop_UI"},
+    }
+    local root = nil
+    for _, rootName in ipairs(rootNames[kind] or {}) do
+        root = playerGui:FindFirstChild(rootName)
+        if root then break end
+    end
     if not root then
         normalShopCache[kind] = nil
+        if now - (normalShopDiagnosticAt[kind] or 0) >= 8 then
+            normalShopDiagnosticAt[kind] = now
+            log("Auto Buy " .. kind .. ": shop UI not found. Open the " .. kind .. " shop and retry.")
+        end
         return
     end
 
@@ -1674,15 +1697,28 @@ local function runShop(kind, now)
         local labels = {}
         for _, object in ipairs(root:GetDescendants()) do
             if object.Name == "Stock_Text" and object:IsA("TextLabel") then
-                local frame = object.Parent and object.Parent.Parent
-                local itemName = frame and frame.Name
+                local card = object:FindFirstAncestorWhichIsA("Frame")
+                if card and card.Parent and card.Name == "Main_Frame" then
+                    card = card.Parent
+                else
+                    card = object.Parent and object.Parent.Parent
+                end
+                local itemName = card and card.Name
                 if itemName and itemName ~= "" and itemName ~= "ScrollingFrame" then
-                    labels[#labels + 1] = {stock = object, itemName = itemName}
+                    labels[#labels + 1] = {stock = object, card = card, itemName = itemName}
                 end
             end
         end
         cache = {root = root, refreshedAt = now, labels = labels}
         normalShopCache[kind] = cache
+    end
+
+    if #cache.labels == 0 then
+        if now - (normalShopDiagnosticAt[kind] or 0) >= 8 then
+            normalShopDiagnosticAt[kind] = now
+            log("Auto Buy " .. kind .. ": found " .. root.Name .. " but no Main_Frame.Stock_Text item labels.")
+        end
+        return
     end
 
     local requests = 0
@@ -1693,7 +1729,8 @@ local function runShop(kind, now)
         local key = kind .. ":" .. itemName
         local currentStock = stock.Parent and stockCount(stock) or 0
         local previousStock = observedStock[itemName]
-        local newlyAvailable = currentStock > 0
+        local available = currentStock > 0 and shopItemAvailability(entry.card)
+        local newlyAvailable = available
             and (previousStock == nil or currentStock > previousStock)
 
         if newlyAvailable
@@ -1709,14 +1746,22 @@ local function runShop(kind, now)
             if ok then
                 requests += 1
                 lastNormalShopBuy[key] = now
+            else
+                if now - (normalShopDiagnosticAt[kind] or 0) >= 8 then
+                    normalShopDiagnosticAt[kind] = now
+                    log("Auto Buy " .. kind .. ": purchase request failed for " .. itemName .. ".")
+                end
             end
         end
 
-        observedStock[itemName] = currentStock
+        -- Keep failed, in-stock requests retryable; record unavailable/zero stock.
+        if not available or requests > 0 or not newlyAvailable then
+            observedStock[itemName] = currentStock
+        end
         if requests >= 8 then break end
     end
     if requests > 0 then
-        log("Shop " .. kind .. ": " .. requests .. " restock purchase request(s).")
+        log("Auto Buy " .. kind .. ": sent " .. requests .. " purchase request(s).")
     end
 end
 
