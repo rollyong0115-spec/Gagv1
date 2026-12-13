@@ -853,10 +853,21 @@ local function scanWeeklyEvents()
     table.insert(lines, "Completion is reported only when a readable numeric current/total pair is present and current >= total.")
     table.insert(lines, "Visible is a candidate only; hidden UI may be leftover. Scanner remains read-only.")
     table.insert(lines, "========== SCAN COMPLETE ==========")
-    eventScanLastReport = table.concat(lines, "\n")
+    local fullReport = table.concat(lines, "\n")
+    -- Roblox TextBoxes reject very large Text values (the UI limit is 200,000 chars).
+    -- Keep the scanner useful on event-heavy updates without crashing the scan.
+    local reportLimit = 180000
+    if #fullReport > reportLimit then
+        eventScanLastReport = fullReport:sub(1, reportLimit)
+            .. "\n\n[REPORT TRUNCATED] The full scan contained " .. #fullReport
+            .. " characters. Narrow the scan by opening only the event panel you need."
+    else
+        eventScanLastReport = fullReport
+    end
     eventReportBox.Text = eventScanLastReport
     eventScanStatus.Text = "Scan " .. eventScanCount .. " | Nested roots " .. #roots .. " | Missions " .. missionCount
-    log("Weekly event scan #" .. eventScanCount .. " complete. Read-only.")
+    log("Weekly event scan #" .. eventScanCount .. " complete. Read-only."
+        .. (#fullReport > reportLimit and " Report was safely truncated." or ""))
 end
 
 local eventScanControls = make("Frame", {
