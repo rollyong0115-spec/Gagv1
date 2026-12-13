@@ -1926,17 +1926,15 @@ local function collectChristmasPlants(now)
         return
     end
 
-    local needsPlants, progress = christmasGiftNeedsPlants()
-    local giftCyclePaused, giftPauseReason = isTinselGiftCyclePaused(now, progress)
-    if giftCyclePaused then
-        state.pauseReason = giftPauseReason
+    -- Only collect when Tinsel's CURRENT gift requirement is positively readable
+    -- and still needs plants. Never use a stale cycle timer to override completion.
+    local progress = getChristmasGiftProgress()
+    if not progress then
+        state.pauseReason = "Waiting for Tinsel's current gift requirement"
         return
     end
-    if needsPlants then
-        state.christmasAllowCollectAfterCycle = false
-    end
-    if progress and not needsPlants and not state.christmasAllowCollectAfterCycle then
-        state.pauseReason = "Current Tinsel gift complete (" .. progress.current .. "/" .. progress.required .. ")"
+    if progress.current >= progress.required then
+        state.pauseReason = "Tinsel gift complete (" .. progress.current .. "/" .. progress.required .. "); waiting for next gift"
         return
     end
     if not canCollect() then return end
