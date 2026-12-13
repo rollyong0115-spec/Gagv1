@@ -1,4 +1,4 @@
--- GAG HUB V1 | SPEED GARDEN COMPACT GLASS UI
+-- GAG HUB V1 | SPEED TOOLS COMPACT GLASS UI
 -- Standalone event edition for Xeno (Windows) / Delta (Android-oriented UI).
 -- All automation switches start OFF.
 -- Use only in accordance with Roblox and game rules. Game updates may change remotes.
@@ -260,7 +260,7 @@ local pageArea = make("Frame", {
 }, main)
 
 local pageFrames = {}
-local pageNames = {"Home", "Shops", "Events", "Garden", "Utilities", "Event Tracker", "Script Library", "Settings"}
+local pageNames = {"Home", "Shops", "Events", "Tools", "Utilities", "Event Tracker", "Script Library", "Settings"}
 for _, pageName in ipairs(pageNames) do
     local page = make("ScrollingFrame", {
         Name = pageName .. "Page",
@@ -312,7 +312,7 @@ make("UIListLayout", {
 local navButtons = {}
 local currentPage = "Home"
 local navIcons = {
-    Home = "⌂", Shops = "▦", Events = "✦", Garden = "❀",
+    Home = "⌂", Shops = "▦", Events = "✦", Tools = "⚒",
     Utilities = "⌘", Settings = "⚙", ["Event Tracker"] = "◷", ["Script Library"] = "▤"
 }
 local function addNav(pageName, caption)
@@ -333,7 +333,7 @@ for _, entry in ipairs({
     {"Home", "  HOME"},
     {"Shops", "  SHOPS"},
     {"Events", "  EVENTS"},
-    {"Garden", "  GARDEN"},
+    {"Tools", "  TOOLS"},
     {"Utilities", "  UTILITIES"},
     {"Settings", "  SETTINGS"},
     {"Event Tracker", "  EVENT TRACKER"},
@@ -525,12 +525,12 @@ addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("TINSEL THE ELF")
 addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Runs while Tinsel is detected and pauses only when the live gift requirement is complete.")
-addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 2 minutes while enabled.")
+addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 1 minute while enabled.")
 -- Christmas plant selling is intentionally manual to protect Tinsel gift crops.
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 
-setPage("Garden")
-section("GARDEN AUTOMATION")
+setPage("Tools")
+section("TOOLS & AUTOMATION")
 local collectionDiagnostics = hint("COLLECTION DIAGNOSTICS | Waiting for collector checks.", 58)
 local function setCollectionDiagnostics(message)
     if collectionDiagnostics and collectionDiagnostics.Parent then
@@ -1292,14 +1292,14 @@ end
 
 -- Plot scanner: discovers plants on the local player's own plot.
 -- Scanning and selection are read-only; collection only starts when its toggle is ON.
-setPage("Garden")
-section("PLANT SCANNER | YOUR GARDEN")
+setPage("Tools")
+section("PLANT SCANNER | YOUR TOOLS")
 local selectedPlants = {}
 local scannedPlants = {}
 local plantList = nil
 local plantScanStatus = nil
 
-plantScanStatus = hint("PLANT SCANNER | Target: your own garden | Read-only crop and ripe-fruit list.", 34)
+plantScanStatus = hint("PLANT SCANNER | Target: your own farm | Read-only crop and ripe-fruit list.", 34)
 
 local plantControls = make("Frame", {
     Size = UDim2.new(1, -5, 0, 31),
