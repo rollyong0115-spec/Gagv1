@@ -1193,13 +1193,24 @@ env.GAG_Christmas_Close = cleanup
 connect(close.MouseButton1Click, cleanup)
 
 local function getInventory()
+    -- The live inventory header can display either "Fruit Items (1/250)"
+    -- or simply "Items (1/250)". Do not require the word "Fruit".
     for _, object in ipairs(playerGui:GetDescendants()) do
         if object:IsA("TextLabel") or object:IsA("TextButton") then
-            local current, maximum = object.Text:match(
-                "Fruit%s*Items%s*%(%s*(%d+)%s*/%s*(%d+)%s*%)"
+            local label = tostring(object.Text or "")
+            local current, maximum = label:match(
+                "[Ii]tems%s*%(%s*(%d+)%s*/%s*(%d+)%s*%)"
             )
+            if not current then
+                current, maximum = label:match(
+                    "[Ii]tems%s+(%d+)%s*/%s*(%d+)"
+                )
+            end
             if current and maximum then
-                return tonumber(current), tonumber(maximum)
+                local count, capacity = tonumber(current), tonumber(maximum)
+                if count and capacity and capacity > 0 and count <= capacity then
+                    return count, capacity
+                end
             end
         end
     end
