@@ -117,7 +117,15 @@ local output = {}
 local seen = {}
 local totalHits = 0
 local MAX_LINES = 650
-local MAX_REPORT_CHARS = 150000
+local MAX_REPORT_CHARS = 90000
+local function setReportText(value)
+    value = tostring(value or "")
+    if #value > 90000 then
+        value = string.sub(value, 1, 89880) .. "\n[OUTPUT CUT OFF SAFELY]"
+    end
+    report.Text = value
+end
+
 local function add(line)
     if #output >= MAX_LINES then return end
     line = tostring(line)
@@ -309,7 +317,7 @@ local function runScan()
         result = string.sub(result, 1, MAX_REPORT_CHARS - 120)
             .. "\n[REPORT TRUNCATED SAFELY AT " .. MAX_REPORT_CHARS .. " CHARACTERS]"
     end
-    report.Text = result
+    setReportText(result)
     report.CursorPosition = 1
 end
 scanButton.MouseButton1Click:Connect(function()
@@ -318,7 +326,7 @@ scanButton.MouseButton1Click:Connect(function()
     task.spawn(function()
         local ok, err = pcall(runScan)
         if not ok then
-            report.Text = string.sub("SCAN ERROR\n" .. tostring(err) .. "\nNo gameplay actions were performed.", 1, 5000)
+            setReportText(string.sub("SCAN ERROR\n" .. tostring(err) .. "\nNo gameplay actions were performed.", 1, 5000))
         end
         scanButton.Text = "SCAN GAME"
         scanButton.Active = true
@@ -350,7 +358,7 @@ copyButton.MouseButton1Click:Connect(function()
 end)
 
 clearButton.MouseButton1Click:Connect(function()
-    report.Text = ""
+    setReportText("")
 end)
 
 close.MouseButton1Click:Connect(function()
@@ -358,4 +366,4 @@ close.MouseButton1Click:Connect(function()
 end)
 
 add("Ready. Press SCAN GAME. The scan is read-only.")
-report.Text = table.concat(output, "\n")
+setReportText(table.concat(output, "\n"))
