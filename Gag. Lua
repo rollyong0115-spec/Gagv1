@@ -509,7 +509,7 @@ addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered",
 addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("CHRISTMAS GIFTS")
-addToggle("christmasGiftSubmit", "Auto Submit Christmas Gifts", "Requests the Elf's Submit All action; server checks eligible points.")
+addToggle("christmasGiftSubmit", "Auto Submit Christmas Gifts", "Checks the Elf's Submit All action once every 10 minutes; server confirms eligibility.")
 addToggle("christmasPlantCollect", "Auto Collect Christmas Plants", "Scans your whole farm for enabled CollectPrompt crops; server range checks may still apply.")
 
 setPage("Garden")
@@ -2173,10 +2173,10 @@ task.spawn(function()
         end
 
         -- User-captured Christmas Gift V2 action: SubmitAll takes no arguments.
-        -- A conservative cooldown prevents repeated remote spam; the server
-        -- remains authoritative for the 200-point requirement and reward.
+        -- Respect the event turn-in cooldown: attempt SubmitAll no more than once
+        -- every 10 minutes. The server remains authoritative for eligibility.
         if state.switches.christmasGiftSubmit
-            and now - state.lastChristmasGiftSubmit >= 10 then
+            and now - state.lastChristmasGiftSubmit >= 600 then
             local submitAll = findRemote("Events/Christmas2026Event/ChristmasGiftV2_SubmitAll")
             if submitAll and submitAll:IsA("RemoteEvent") then
                 state.lastChristmasGiftSubmit = now
