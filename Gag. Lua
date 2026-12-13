@@ -1712,17 +1712,24 @@ end
 -- Never guess a stage or collect against an unknown requirement.
 local function getChristmasGiftProgress()
     local best = nil
-    local keywords = {"tinsel", "elf", "giftv2", "christmas2026event"}
     for _, object in ipairs(playerGui:GetDescendants()) do
         if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
             local textValue = tostring(object.Text or "")
             if textValue ~= "" then
                 local path = ""
                 pcall(function() path = string.lower(object:GetFullName()) end)
-                local relevant = false
-                for _, keyword in ipairs(keywords) do
-                    if path:find(keyword, 1, true) then relevant = true break end
-                end
+                local eventPath = path:find("christmas2026event", 1, true) ~= nil
+                local directPath = path:find("tinsel", 1, true) ~= nil
+                    or path:find("elf", 1, true) ~= nil
+                    or path:find("giftv2", 1, true) ~= nil
+                local contextText = string.lower(textValue)
+                local progressContext = contextText:find("gift", 1, true) ~= nil
+                    or contextText:find("point", 1, true) ~= nil
+                    or contextText:find("progress", 1, true) ~= nil
+                local pathContext = path:find("progress", 1, true) ~= nil
+                    or path:find("point", 1, true) ~= nil
+                    or path:find("gift", 1, true) ~= nil
+                local relevant = directPath or (eventPath and (progressContext or pathContext))
                 if relevant then
                     local current, required = textValue:match("(%d[%d,]*)%s*/%s*(%d[%d,]*)")
                     current = tonumber(current and current:gsub(",", ""))
