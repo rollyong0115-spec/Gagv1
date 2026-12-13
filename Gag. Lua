@@ -496,12 +496,16 @@ hint("Cosmetics category added. Automatic purchasing will be enabled after its s
 setPage("Events")
 section("EVENT SHOPS")
 local eventShopPanel = shopCategory("CHRISTMAS", false)
-addToggle("jingleGlacier", "Glacier Egg", "120 Jingle Bells | stock checked", eventShopPanel)
-addToggle("jingleSeedPack", "Festive Wrapped Seed Pack", "35 Jingle Bells | stock checked", eventShopPanel)
-addToggle("jingleCrate", "Wrapped Crate", "80 Jingle Bells | stock checked", eventShopPanel)
-addToggle("christmasNorthStar", "Festive North Star", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
+-- Only the Christmas items selected by the user are exposed for auto-buy.
 addToggle("christmasNutcracker", "Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
-addToggle("christmasFrostspice", "Festive Frostspice", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
+addToggle("christmasNorthStar", "Festive North Star", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
+addToggle("jingleSeedPack", "Festive Wrapped Seed Pack", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleOrnament", "Ornament Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleCrate", "Wrapped Crate", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleFirework", "Christmas Firework", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 
 setPage("Garden")
 section("GARDEN AUTOMATION")
@@ -1881,12 +1885,15 @@ end
 -- repeated duplicate requests against a stale UI value.
 local lastChristmasBuyStock = {}
 local christmasShopItems = {
-    {key = "jingleGlacier", name = "Glacier Egg", shopName = "Jingle Bells Shop"},
-    {key = "jingleSeedPack", name = "Festive Wrapped Seed Pack", shopName = "Jingle Bells Shop"},
-    {key = "jingleCrate", name = "Wrapped Crate", shopName = "Jingle Bells Shop"},
-    {key = "christmasNorthStar", name = "Festive North Star", shopName = "Christmas Seeds Shop"},
     {key = "christmasNutcracker", name = "Festive Nutcracker Grove", shopName = "Christmas Seeds Shop"},
-    {key = "christmasFrostspice", name = "Festive Frostspice", shopName = "Christmas Seeds Shop"},
+    {key = "christmasNorthStar", name = "Festive North Star", shopName = "Christmas Seeds Shop"},
+    {key = "jingleSeedPack", name = "Festive Wrapped Seed Pack", shopName = "Jingle Bells Shop"},
+    {key = "jingleOrnament", name = "Ornament Sprinkler", shopName = "Jingle Bells Shop"},
+    {key = "jingleCrate", name = "Wrapped Crate", shopName = "Jingle Bells Shop"},
+    {key = "jingleFirework", name = "Christmas Firework", shopName = "Jingle Bells Shop"},
+    {key = "jingleGlacier", name = "Glacier Egg", shopName = "Jingle Bells Shop"},
+    {key = "jinglePeppermint", name = "PEPPERMINT", shopName = "Jingle Bells Shop"},
+    {key = "jingleChristmasSprinkler", name = "Christmas Sprinkler", shopName = "Jingle Bells Shop"},
 }
 
 local function stockCount(stock)
