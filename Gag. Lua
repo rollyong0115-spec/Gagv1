@@ -433,10 +433,7 @@ local function addToggle(key, title, description, parent)
         toggleButton.Text = state.switches[key] and "ON" or "OFF"
         toggleButton.BackgroundColor3 = state.switches[key] and colors.accent or colors.tile
 
-        if key == "christmasPlantCollect" and not state.switches[key] then
-            state.christmasCollectPausedAfterSubmit = false
-            log("Tinsel collector reset. Turn Auto Collect Gift Plants ON again for the next gift.")
-        elseif key == "anubis" and state.switches[key] then
+        if key == "anubis" and state.switches[key] then
             state.anubisDone = false
             state.pendingSubmit = nil
             log("Anubis automation enabled.")
@@ -524,7 +521,7 @@ addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered",
 addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("TINSEL THE ELF")
-addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Runs while Tinsel is detected and pauses only when the live gift requirement is complete.")
+addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Collects ripe crops for the active gift; pauses when the gift is complete or your backpack is full.")
 addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 1 minute while enabled.")
 -- Christmas plant selling is intentionally manual to protect Tinsel gift crops.
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
