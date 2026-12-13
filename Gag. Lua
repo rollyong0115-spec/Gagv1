@@ -518,7 +518,7 @@ addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("TINSEL THE ELF")
 addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Runs while Tinsel is detected and pauses only when the live gift requirement is complete.")
-addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 3 minutes while enabled.")
+addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 2 minutes while enabled.")
 addToggle("christmasAutoSell", "Auto Sell Christmas Plants", "Sells Christmas plants every 30 seconds; pauses while an active gift needs plants.")
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 
@@ -1761,18 +1761,34 @@ local function christmasGiftNeedsPlants()
     return progress.current < progress.required, progress
 end
 
--- Detect Tinsel from the live event NPC or its dedicated event UI.
+-- Detect the actual Tinsel the Elf NPC shown in the live event, plus its event UI.
 local function isTinselEventAvailable()
     local interaction = workspace:FindFirstChild("Interaction")
     local eventModel = interaction and interaction:FindFirstChild("Christmas2026EventModel")
-    local santa = eventModel and eventModel:FindFirstChild("Santa Steven", true)
-    if santa then return true, "Santa Steven NPC detected" end
+    if eventModel then
+        local tinsel = eventModel:FindFirstChild("Tinsel the Elf", true)
+            or eventModel:FindFirstChild("Tinsel", true)
+        if tinsel then return true, "Tinsel NPC detected" end
+        local santa = eventModel:FindFirstChild("Santa Steven", true)
+        if santa then return true, "Christmas event NPC detected" end
+    end
+
+    -- Some servers parent the NPC outside the named event model.
+    for _, object in ipairs(workspace:GetDescendants()) do
+        if object:IsA("Model") then
+            local name = string.lower(object.Name)
+            if name == "tinsel the elf" or name == "tinsel" then
+                return true, "Tinsel NPC detected"
+            end
+        end
+    end
 
     for _, object in ipairs(playerGui:GetDescendants()) do
         local path = ""
         pcall(function() path = string.lower(object:GetFullName()) end)
-        if path:find("christmas2026event", 1, true) then
-            return true, "Christmas event UI detected"
+        if path:find("christmas2026event", 1, true)
+            or path:find("tinsel", 1, true) then
+            return true, "Tinsel/Christmas event UI detected"
         end
     end
     return false, "Tinsel NPC/event UI not detected"
