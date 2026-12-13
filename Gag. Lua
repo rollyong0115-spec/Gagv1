@@ -54,6 +54,7 @@ local state = {
     christmasGiftCycleCompleteAt = nil,
     christmasCompletedGiftCurrent = nil,
     christmasCompletedGiftRequired = nil,
+    christmasCompleteBannerArmed = true,
     lastChristmasPlantCollect = 0,
     lastChristmasAutoSell = 0,
     lastShop = 0,
@@ -1838,7 +1839,12 @@ end
 -- can release the pause sooner, otherwise use the 10-minute cycle as fallback.
 local function isTinselGiftCyclePaused(now, progress)
     local bannerFound, bannerText = hasTinselGiftCompleteBanner()
-    if bannerFound and not state.christmasGiftCycleCompleteAt then
+    if not bannerFound then
+        state.christmasCompleteBannerArmed = true
+    end
+    if bannerFound and state.christmasCompleteBannerArmed
+        and not state.christmasGiftCycleCompleteAt then
+        state.christmasCompleteBannerArmed = false
         state.christmasGiftCycleCompleteAt = now
         state.christmasCompletedGiftCurrent = progress and progress.current or nil
         state.christmasCompletedGiftRequired = progress and progress.required or nil
