@@ -1589,7 +1589,10 @@ addToggle("selectedPlants", "Auto Collect Selected Plants", "Collects ripe fruit
 local function collectAllRipe(now, selectedOnly)
     local previousCollect = selectedOnly and (state.lastSelectedCollect or 0) or state.lastCollect
     if now - previousCollect < 4 then return end
-    if not canCollect() then return end
+    if not canCollect() then
+        setCollectionDiagnostics("PAUSED: " .. (state.pauseReason ~= "" and state.pauseReason or "collection safety check"))
+        return
+    end
 
     local plants = getOwnPlants()
     local collectRemote = findRemote("Crops/Collect")
@@ -1609,7 +1612,10 @@ local function collectAllRipe(now, selectedOnly)
     local batch = {}
     local sent = 0
     local plantCount = #plants:GetChildren()
+    local fruitsFolderCount = 0
+    local fruitModelCount = 0
     local ripeCount = 0
+    local firstFruitShape = nil
 
     local function sendBatch()
         if #batch == 0 then return end
@@ -1629,8 +1635,25 @@ local function collectAllRipe(now, selectedOnly)
         if not selectedOnly or selectedPlants[plant] then
             local fruits = plant:FindFirstChild("Fruits")
             if fruits then
+                fruitsFolderCount += 1
                 for _, fruit in ipairs(fruits:GetChildren()) do
-                if fruit:IsA("Model") then
+                    if fruitModelCount == 0 then
+                        local attributeNames = {}
+                        for attributeName, attributeValue in pairs(fruit:GetAttributes()) do
+                            table.insert(attributeNames, attributeName .. "=" .. tostring(attributeValue) .. " (" .. typeof(attributeValue) .. ")")
+                        end
+                        local childNames = {}
+                        for _, child in ipairs(fruit:GetChildren()) do
+                            table.insert(childNames, child.Name .. ":" .. child.ClassName)
+                        end
+                        firstFruitShape = fruit.Name .. " [" .. fruit.ClassName .. "]"
+                            .. " | attrs: " .. (#attributeNames > 0 and table.concat(attributeNames, ", ") or "none")
+                            .. " | children: " .. (#childNames > 0 and table.concat(childNames, ", ") or "none")
+                    end
+                    if fruit:IsA("Model") then
+                        fruitModelCount += 1
+                    end
+                    if fruit:IsA("Model") then
                     local growTime = fruit:GetAttribute("DoneGrowTime")
                     local weight = fruit:FindFirstChild("Weight")
                     if type(growTime) == "number"
@@ -1649,16 +1672,21 @@ local function collectAllRipe(now, selectedOnly)
                             end
                         end
                     end
-                end
+                    end
                 end
             end
         end
     end
 
     sendBatch()
-    setCollectionDiagnostics("Plants: " .. plantCount .. " | Ripe fruits detected: "
-        .. ripeCount .. " | Requests sent: " .. sent .. " | Mode: "
-        .. (selectedOnly and "selected" or "all ripe"))
+    setCollectionDiagnostics("Plants: " .. plantCount .. " | Fruit folders: " .. fruitsFolderCount
+        .. " | Fruit models: " .. fruitModelCount .. " | Ripe: " .. ripeCount
+        .. " | Requests sent: " .. sent .. " | " .. (selectedOnly and "selected" or "all ripe"))
+    if ripeCount == 0 and firstFruitShape then
+        log("Collector inspection: " .. firstFruitShape)
+    elseif ripeCount == 0 then
+        log("Collector inspection: no child named Fruits was found under the selected plot plants.")
+    end
     if sent > 0 then
         log((selectedOnly and "Selected-plant collector" or "All-ripe collector")
             .. " sent " .. sent .. " fruit reference(s).")
