@@ -116,7 +116,8 @@ end
 local output = {}
 local seen = {}
 local totalHits = 0
-local MAX_LINES = 1400
+local MAX_LINES = 650
+local MAX_REPORT_CHARS = 150000
 local function add(line)
     if #output >= MAX_LINES then return end
     line = tostring(line)
@@ -162,21 +163,35 @@ local function describeInstance(object, rootName)
     end
 end
 
-local function scanRoot(root, rootName)
+local function isDecemberPath(path)
+    local p = lower(path)
+    return string.find(p, "christmas2026event", 1, true) ~= nil
+        or string.find(p, "christmas2026eventmodel", 1, true) ~= nil
+        or string.find(p, "tinsel", 1, true) ~= nil
+        or string.find(p, "christmas", 1, true) ~= nil
+        or string.find(p, "jingle", 1, true) ~= nil
+end
+
+local function scanFiltered(root, rootName, predicate)
     if not root then
         add("ROOT MISSING | " .. rootName)
         return
     end
-    add("---- ROOT: " .. rootName .. " ----")
+    add("---- DECEMBER EVENT ROOT: " .. rootName .. " ----")
     local descendants = root:GetDescendants()
-    add("DESCENDANT COUNT | " .. rootName .. " | " .. #descendants)
+    local checked, matched = 0, 0
     for _, object in ipairs(descendants) do
-        if #output >= MAX_LINES - 5 then break end
-        pcall(describeInstance, object, rootName)
+        checked += 1
+        if predicate(object) then
+            matched += 1
+            if #output >= MAX_LINES - 8 then break end
+            pcall(describeInstance, object, rootName)
+        end
     end
+    add("FILTER SUMMARY | " .. rootName .. " | inspected " .. checked .. " instances; matched " .. matched)
 end
 
-local function scanModuleSources()
+local function scanModuleSources(eventFolder)
     local getter = safeGet(_G, "getscriptsource")
     if type(getter) ~= "function" then
         local ok, genv = pcall(function()
@@ -185,75 +200,125 @@ local function scanModuleSources()
         if ok and type(genv) == "table" then getter = genv.getscriptsource end
     end
     if type(getter) ~= "function" then
-        add("SOURCE SCAN | getscriptsource is not available in this executor; module names/instances were still scanned.")
+        add("SOURCE SCAN | getscriptsource unavailable; event instances and values were scanned, but source formulas cannot be read by this executor.")
         return
     end
 
-    add("---- MODULE SOURCE SEARCH (READ-ONLY) ----")
-    local modules = {}
-    for _, object in ipairs(ReplicatedStorage:GetDescendants()) do
-        if object:IsA("ModuleScript") then
-            table.insert(modules, object)
-            if #modules >= 500 then break end
+    add("---- DECEMBER EVENT MODULE SOURCE SEARCH ----")
+    local candidates, candidateSet = {}, {}
+    local function addModule(module)
+        if module and module:IsA("ModuleScript") and not candidateSet[module] then
+            candidateSet[module] = true
+            table.insert(candidates, module)
         end
     end
-    add("MODULES CONSIDERED | " .. #modules .. " (maximum 500)")
-    local scanned = 0
-    local hits = 0
-    for _, module in ipairs(modules) do
-        if scanned >= 350 or hits >= 350 then break end
+
+    if eventFolder then
+        for _, object in ipairs(eventFolder:GetDescendants()) do
+            if object:IsA("ModuleScript") then addModule(object) end
+        end
+    end
+
+    -- Only include clearly named Christmas/event-related modules under Modules.
+    local modulesFolder = ReplicatedStorage:FindFirstChild("Modules")
+    if modulesFolder then
+        for _, object in ipairs(modulesFolder:GetDescendants()) do
+            if object:IsA("ModuleScript") then
+                local n = lower(object.Name)
+                if string.find(n, "christmas", 1, true)
+                    or string.find(n, "gift", 1, true)
+                    or string.find(n, "elf", 1, true)
+                    or string.find(n, "jingle", 1, true) then
+                    addModule(object)
+                end
+            end
+        end
+    end
+
+    add("EVENT MODULE CANDIDATES | " .. #candidates)
+    local scanned, matchingLines = 0, 0
+    for _, module in ipairs(candidates) do
+        if scanned >= 100 or matchingLines >= 180 or #output >= MAX_LINES - 8 then break end
         local ok, source = pcall(getter, module)
         if ok and type(source) == "string" then
             scanned += 1
             local sourceLower = lower(source)
-            if relevant(module.Name) or string.find(sourceLower, "christmas", 1, true)
+            local sourceRelevant = string.find(sourceLower, "christmas", 1, true)
                 or string.find(sourceLower, "gift", 1, true)
                 or string.find(sourceLower, "jingle", 1, true)
-                or string.find(sourceLower, "submit", 1, true) then
+                or string.find(sourceLower, "tinsel", 1, true)
+                or string.find(sourceLower, "elf", 1, true)
+            if sourceRelevant then
                 add("MODULE SOURCE | " .. module:GetFullName())
                 local lineNumber = 0
                 for line in string.gmatch(source .. "\n", "(.-)\n") do
                     lineNumber += 1
                     local l = lower(line)
-                    if relevant(l) then
-                        add("  L" .. lineNumber .. " | " .. string.sub(line, 1, 260))
-                        hits += 1
-                        if hits >= 350 then break end
+                    if string.find(l, "christmas", 1, true)
+                        or string.find(l, "gift", 1, true)
+                        or string.find(l, "jingle", 1, true)
+                        or string.find(l, "tinsel", 1, true)
+                        or string.find(l, "elf", 1, true)
+                        or string.find(l, "point", 1, true)
+                        or string.find(l, "score", 1, true)
+                        or string.find(l, "weight", 1, true)
+                        or string.find(l, "rarity", 1, true)
+                        or string.find(l, "seed", 1, true)
+                        or string.find(l, "crop", 1, true) then
+                        add("  L" .. lineNumber .. " | " .. string.sub(line, 1, 220))
+                        matchingLines += 1
+                        if matchingLines >= 180 or #output >= MAX_LINES - 8 then break end
                     end
                 end
             end
         end
     end
-    add("SOURCE SCAN COMPLETE | modules read: " .. scanned .. " | matching lines: " .. hits)
+    add("SOURCE SCAN COMPLETE | modules read: " .. scanned .. " | matching lines: " .. matchingLines)
 end
-
 local function runScan()
     output = {}
     seen = {}
     totalHits = 0
-    add("TINSEL THE ELF GAME SCAN")
+    add("TINSEL THE ELF | DECEMBER 2026 CHRISTMAS EVENT SCAN")
     add("Player: " .. player.Name .. " | " .. os.date("%Y-%m-%d %H:%M:%S"))
     add("MODE: READ-ONLY. No remotes, purchases, collection, selling, or gift submissions.")
-    add("Search terms: Christmas, gift, seed, crop, points, weight, rarity, mutation, progress.")
-    scanRoot(playerGui, "PlayerGui")
-    scanRoot(ReplicatedStorage, "ReplicatedStorage")
+    add("Scope: December Christmas event only; unrelated events and general game UI are excluded.")
+
+    local eventFolder = ReplicatedStorage:FindFirstChild("GameEvents")
+    eventFolder = eventFolder and eventFolder:FindFirstChild("Events")
+    eventFolder = eventFolder and eventFolder:FindFirstChild("Christmas2026Event")
     local eventModel = Workspace:FindFirstChild("Christmas2026EventModel", true)
-    scanRoot(eventModel, "Christmas2026EventModel")
-    scanModuleSources()
+
+    scanFiltered(playerGui, "PlayerGui December-event matches", function(object)
+        return isDecemberPath(object:GetFullName())
+    end)
+    scanFiltered(eventFolder, "ReplicatedStorage/GameEvents/Events/Christmas2026Event", function(object)
+        return true
+    end)
+    scanFiltered(eventModel, "Workspace/Christmas2026EventModel", function(object)
+        return true
+    end)
+    scanModuleSources(eventFolder)
+
     add("---- SCAN SUMMARY ----")
     add("Unique report lines: " .. totalHits)
-    add("If source access is unavailable or scoring is server-only, the report will say so; unknown values are not guessed.")
-    report.Text = table.concat(output, "\n")
+    add("Report is limited to December event paths and event-named modules.")
+    add("If scoring is calculated only on the server, the exact formula may not be exposed to the client.")
+    local result = table.concat(output, "\n")
+    if #result > MAX_REPORT_CHARS then
+        result = string.sub(result, 1, MAX_REPORT_CHARS - 120)
+            .. "\n[REPORT TRUNCATED SAFELY AT " .. MAX_REPORT_CHARS .. " CHARACTERS]"
+    end
+    report.Text = result
     report.CursorPosition = 1
 end
-
 scanButton.MouseButton1Click:Connect(function()
     scanButton.Text = "SCANNING..."
     scanButton.Active = false
     task.spawn(function()
         local ok, err = pcall(runScan)
         if not ok then
-            report.Text = "SCAN ERROR\n" .. tostring(err) .. "\nNo gameplay actions were performed."
+            report.Text = string.sub("SCAN ERROR\n" .. tostring(err) .. "\nNo gameplay actions were performed.", 1, 5000)
         end
         scanButton.Text = "SCAN GAME"
         scanButton.Active = true
