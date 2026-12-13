@@ -519,7 +519,7 @@ addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop 
 section("TINSEL THE ELF")
 addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Runs while Tinsel is detected and pauses only when the live gift requirement is complete.")
 addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 2 minutes while enabled.")
-addToggle("christmasAutoSell", "Auto Sell Christmas Plants", "Sells Christmas plants every 30 seconds; pauses while an active gift needs plants.")
+-- Christmas plant selling is intentionally manual to protect Tinsel gift crops.
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 
 setPage("Garden")
@@ -1761,6 +1761,41 @@ local function christmasGiftNeedsPlants()
     return progress.current < progress.required, progress
 end
 
+-- Stop event collection when the event UI explicitly reports completion.
+local function isTinselEventFinished()
+    local completionPhrases = {
+        "event completed",
+        "event is over",
+        "event has ended",
+        "all gifts delivered",
+        "all gifts have been delivered",
+        "no more gifts",
+        "tinsel has no more gifts",
+        "you completed all gifts",
+        "you have completed all gifts",
+    }
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+            local textValue = string.lower(tostring(object.Text or ""))
+            if textValue ~= "" then
+                local path = ""
+                pcall(function() path = string.lower(object:GetFullName()) end)
+                local eventRelated = path:find("christmas2026event", 1, true)
+                    or path:find("tinsel", 1, true)
+                    or path:find("giftv2", 1, true)
+                if eventRelated then
+                    for _, phrase in ipairs(completionPhrases) do
+                        if textValue:find(phrase, 1, true) then
+                            return true, "Tinsel event completed: " .. tostring(object.Text)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false, nil
+end
+
 -- Detect the actual Tinsel the Elf NPC shown in the live event, plus its event UI.
 local function isTinselEventAvailable()
     local interaction = workspace:FindFirstChild("Interaction")
@@ -1796,6 +1831,12 @@ end
 
 local function collectChristmasPlants(now)
     if now - state.lastChristmasPlantCollect < 1 then return end
+
+    local eventFinished, finishReason = isTinselEventFinished()
+    if eventFinished then
+        state.pauseReason = finishReason
+        return
+    end
 
     local eventAvailable, eventStatus = isTinselEventAvailable()
     if not eventAvailable then
@@ -2384,7 +2425,6 @@ task.spawn(function()
             end
         end
 
-        autoSellChristmasPlants(now)
 
         if christmasSubmitTimer and christmasSubmitTimer.Parent then
             if state.switches.christmasGiftSubmit then
