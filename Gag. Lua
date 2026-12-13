@@ -1694,6 +1694,19 @@ end
 
 local function collectChristmasPlants(now)
     if now - state.lastChristmasPlantCollect < 3 then return end
+
+    -- Christmas collection must never run when inventory is full or when
+    -- the inventory counter cannot be read reliably. Fail closed for safety.
+    if not state.inventoryKnown then
+        state.pauseReason = "Waiting for inventory count; Christmas collection paused"
+        log("Christmas collector paused: inventory count is unavailable.")
+        return
+    end
+    if state.count >= state.capacity then
+        state.pauseReason = "Inventory full"
+        log("Christmas collector paused: inventory full (" .. state.count .. "/" .. state.capacity .. ").")
+        return
+    end
     if not canCollect() then
         log("Christmas collector paused: " .. (state.pauseReason ~= "" and state.pauseReason or "collection safety check"))
         return
