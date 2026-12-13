@@ -50,6 +50,7 @@ local state = {
     lastAnubisCollect = 0,
     lastChristmasGiftSubmit = -CHRISTMAS_GIFT_SUBMIT_COOLDOWN,
     christmasCollectPausedAfterSubmit = false,
+    christmasEventFinished = false,
     lastChristmasPlantCollect = 0,
     lastChristmasAutoSell = 0,
     lastShop = 0,
@@ -1761,10 +1762,16 @@ local function christmasGiftNeedsPlants()
     return progress.current < progress.required, progress
 end
 
--- Stop event collection when the event UI explicitly reports completion.
+-- Latch the finished state when the event reports completion. The event UI can
+-- remain mounted after the NPC/gift task is gone, so UI presence alone is not enough.
 local function isTinselEventFinished()
+    if state.christmasEventFinished then
+        return true, "Tinsel event marked complete; collector stopped"
+    end
+
     local completionPhrases = {
         "event completed",
+        "event complete",
         "event is over",
         "event has ended",
         "all gifts delivered",
@@ -1783,11 +1790,18 @@ local function isTinselEventFinished()
                 local eventRelated = path:find("christmas2026event", 1, true)
                     or path:find("tinsel", 1, true)
                     or path:find("giftv2", 1, true)
-                if eventRelated then
-                    for _, phrase in ipairs(completionPhrases) do
-                        if textValue:find(phrase, 1, true) then
-                            return true, "Tinsel event completed: " .. tostring(object.Text)
-                        end
+                local toastLike = path:find("notification", 1, true)
+                    or path:find("toast", 1, true)
+                    or path:find("alert", 1, true)
+                local explicitEventText = textValue:find("tinsel", 1, true)
+                    or textValue:find("christmas event", 1, true)
+                    or textValue:find("all gifts", 1, true)
+                for _, phrase in ipairs(completionPhrases) do
+                    if textValue:find(phrase, 1, true)
+                        and (eventRelated or toastLike or explicitEventText) then
+                        state.christmasEventFinished = true
+                        log("Tinsel completion detected from UI: " .. tostring(object.Text))
+                        return true, "Tinsel event completed: " .. tostring(object.Text)
                     end
                 end
             end
@@ -1818,15 +1832,9 @@ local function isTinselEventAvailable()
         end
     end
 
-    for _, object in ipairs(playerGui:GetDescendants()) do
-        local path = ""
-        pcall(function() path = string.lower(object:GetFullName()) end)
-        if path:find("christmas2026event", 1, true)
-            or path:find("tinsel", 1, true) then
-            return true, "Tinsel/Christmas event UI detected"
-        end
-    end
-    return false, "Tinsel NPC/event UI not detected"
+    -- Do not treat a leftover event UI as proof that Tinsel is still active.
+    -- The actual NPC must exist; stale UI can remain after the event is finished.
+    return false, "Tinsel NPC not present; collector stopped"
 end
 
 local function collectChristmasPlants(now)
