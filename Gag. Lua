@@ -2261,20 +2261,23 @@ task.spawn(function()
             end
         end
 
-        -- Submit only when the live Tinsel progress reads complete.
+        -- SubmitAll is the action that sends eligible inventory plants to Tinsel.
+        -- Do not wait for the progress bar to reach its target: that bar can remain
+        -- at 0/required until this request is sent, creating a circular trigger.
         if state.switches.christmasGiftSubmit
             and now - state.lastChristmasGiftSubmit >= CHRISTMAS_GIFT_SUBMIT_COOLDOWN then
-            local progress = getChristmasGiftProgress()
-            if progress and progress.current >= progress.required then
-                local submitAll = findRemote("Events/Christmas2026Event/ChristmasGiftV2_SubmitAll")
-                if submitAll and submitAll:IsA("RemoteEvent") then
-                    state.lastChristmasGiftSubmit = now
-                    local ok = pcall(function() submitAll:FireServer() end)
-                    log(ok and ("Tinsel SubmitAll request sent | " .. progress.current .. "/" .. progress.required .. ".")
-                        or "Tinsel SubmitAll request failed.")
-                else
-                    state.pauseReason = "Christmas Gift SubmitAll remote not found"
-                end
+            local submitAll = findRemote("Events/Christmas2026Event/ChristmasGiftV2_SubmitAll")
+            if submitAll and submitAll:IsA("RemoteEvent") then
+                state.lastChristmasGiftSubmit = now
+                local progress = getChristmasGiftProgress()
+                local ok = pcall(function() submitAll:FireServer() end)
+                local progressText = progress
+                    and (progress.current .. "/" .. progress.required)
+                    or "progress UI unreadable"
+                log(ok and ("Tinsel SubmitAll request sent | pre-submit progress " .. progressText .. ".")
+                    or "Tinsel SubmitAll request failed.")
+            else
+                state.pauseReason = "Christmas Gift SubmitAll remote not found"
             end
         end
 
