@@ -55,6 +55,7 @@ local state = {
     christmasCompletedGiftCurrent = nil,
     christmasCompletedGiftRequired = nil,
     christmasCompleteBannerArmed = true,
+    christmasAllowCollectAfterCycle = false,
     lastChristmasPlantCollect = 0,
     lastChristmasAutoSell = 0,
     lastShop = 0,
@@ -1873,7 +1874,8 @@ local function isTinselGiftCyclePaused(now, progress)
         state.christmasGiftCycleCompleteAt = nil
         state.christmasCompletedGiftCurrent = nil
         state.christmasCompletedGiftRequired = nil
-        log("Tinsel 10-minute gift cycle elapsed; checking the next random requirement.")
+        state.christmasAllowCollectAfterCycle = true
+        log("Tinsel 10-minute gift cycle elapsed; allowing collection while the new random requirement loads.")
         return false, nil
     end
 
@@ -1930,7 +1932,10 @@ local function collectChristmasPlants(now)
         state.pauseReason = giftPauseReason
         return
     end
-    if progress and not needsPlants then
+    if needsPlants then
+        state.christmasAllowCollectAfterCycle = false
+    end
+    if progress and not needsPlants and not state.christmasAllowCollectAfterCycle then
         state.pauseReason = "Current Tinsel gift complete (" .. progress.current .. "/" .. progress.required .. ")"
         return
     end
