@@ -1608,36 +1608,27 @@ local function collectAllRipe(now, selectedOnly)
     else
         state.lastCollect = now
     end
+
     local serverTime = workspace:GetServerTimeNow()
-    local batch = {}
-    local sent = 0
     local plantCount = #plants:GetChildren()
     local fruitsFolderCount = 0
     local fruitModelCount = 0
     local ripeCount = 0
+    local plantsWithRipeFruit = 0
+    local sent = 0
     local firstFruitShape = nil
 
-    local function sendBatch()
-        if #batch == 0 then return end
-        local ok = pcall(function()
-            collectRemote:FireServer(batch)
-        end)
-        if ok then
-            sent += #batch
-            state.fruitRequests += #batch
-        end
-        batch = {}
-    end
-
-    -- No crop trait or event category filter: every ripe fruit model is eligible.
+    -- Match the user's Cobalt-captured Collect payload: FireServer({plantInstance}).
+    -- The capture passed the plant Model itself, not the child fruit Models.
     for _, plant in ipairs(plants:GetChildren()) do
         if not state.alive or (not state.switches.allRipe and not state.switches.selectedPlants) then return end
-        if not selectedOnly or selectedPlants[plant] then
+        if (not selectedOnly or selectedPlants[plant]) and plant:IsA("Model") then
             local fruits = plant:FindFirstChild("Fruits")
             if fruits then
                 fruitsFolderCount += 1
+                local plantHasRipeFruit = false
                 for _, fruit in ipairs(fruits:GetChildren()) do
-                    if fruitModelCount == 0 then
+                    if not firstFruitShape then
                         local attributeNames = {}
                         for attributeName, attributeValue in pairs(fruit:GetAttributes()) do
                             table.insert(attributeNames, attributeName .. "=" .. tostring(attributeValue) .. " (" .. typeof(attributeValue) .. ")")
@@ -1652,36 +1643,44 @@ local function collectAllRipe(now, selectedOnly)
                     end
                     if fruit:IsA("Model") then
                         fruitModelCount += 1
-                    end
-                    if fruit:IsA("Model") then
-                    local growTime = fruit:GetAttribute("DoneGrowTime")
-                    local weight = fruit:FindFirstChild("Weight")
-                    if type(growTime) == "number"
-                        and growTime <= serverTime
-                        and weight
-                        and weight:IsA("NumberValue")
-                        and weight.Value > 0 then
-                        batch[#batch + 1] = fruit
-                        ripeCount += 1
-                        if #batch >= 20 then
-                            sendBatch()
-                            task.wait(0.15)
-                            if not canCollect() then
-                                state.pauseReason = "Smart pause engaged during collection"
-                                return
-                            end
+                        local growTime = fruit:GetAttribute("DoneGrowTime")
+                        local weight = fruit:FindFirstChild("Weight")
+                        if type(growTime) == "number"
+                            and growTime <= serverTime
+                            and weight
+                            and weight:IsA("NumberValue")
+                            and weight.Value > 0 then
+                            ripeCount += 1
+                            plantHasRipeFruit = true
                         end
                     end
+                end
+
+                if plantHasRipeFruit then
+                    plantsWithRipeFruit += 1
+                    local ok, err = pcall(function()
+                        collectRemote:FireServer({plant})
+                    end)
+                    if ok then
+                        sent += 1
+                        state.fruitRequests += 1
+                    else
+                        log("Collect request error for " .. plant.Name .. ": " .. tostring(err))
+                    end
+                    task.wait(0.15)
+                    if not canCollect() then
+                        setCollectionDiagnostics("PAUSED after " .. sent .. " plant request(s): "
+                            .. (state.pauseReason ~= "" and state.pauseReason or "safety check"))
+                        break
                     end
                 end
             end
         end
     end
 
-    sendBatch()
     setCollectionDiagnostics("Plants: " .. plantCount .. " | Fruit folders: " .. fruitsFolderCount
-        .. " | Fruit models: " .. fruitModelCount .. " | Ripe: " .. ripeCount
-        .. " | Requests sent: " .. sent .. " | " .. (selectedOnly and "selected" or "all ripe"))
+        .. " | Fruit models: " .. fruitModelCount .. " | Ripe fruits: " .. ripeCount
+        .. " | Plants sent: " .. sent .. " | " .. (selectedOnly and "selected" or "all ripe"))
     if ripeCount == 0 and firstFruitShape then
         log("Collector inspection: " .. firstFruitShape)
     elseif ripeCount == 0 then
@@ -1689,7 +1688,7 @@ local function collectAllRipe(now, selectedOnly)
     end
     if sent > 0 then
         log((selectedOnly and "Selected-plant collector" or "All-ripe collector")
-            .. " sent " .. sent .. " fruit reference(s).")
+            .. " sent " .. sent .. " plant reference(s) using the Cobalt-captured {plant} payload.")
     end
 end
 
