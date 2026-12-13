@@ -1723,32 +1723,49 @@ end
 -- Never guess a stage or collect against an unknown requirement.
 local function getChristmasGiftProgress()
     local best = nil
-    for _, object in ipairs(playerGui:GetDescendants()) do
-        if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
-            local textValue = tostring(object.Text or "")
-            if textValue ~= "" then
-                local path = ""
-                pcall(function() path = string.lower(object:GetFullName()) end)
-                local eventPath = path:find("christmas2026event", 1, true) ~= nil
-                local directPath = path:find("tinsel", 1, true) ~= nil
-                    or path:find("elf", 1, true) ~= nil
-                    or path:find("giftv2", 1, true) ~= nil
-                local contextText = string.lower(textValue)
-                local progressContext = contextText:find("gift", 1, true) ~= nil
-                    or contextText:find("point", 1, true) ~= nil
-                    or contextText:find("progress", 1, true) ~= nil
-                local pathContext = path:find("progress", 1, true) ~= nil
-                    or path:find("point", 1, true) ~= nil
-                    or path:find("gift", 1, true) ~= nil
-                local relevant = directPath or (eventPath and (progressContext or pathContext))
-                if relevant then
-                    local current, required = textValue:match("(%d[%d,]*)%s*/%s*(%d[%d,]*)")
-                    current = tonumber(current and current:gsub(",", ""))
-                    required = tonumber(required and required:gsub(",", ""))
-                    if current and required and required > 0 and required <= 1000
-                        and current <= required then
-                        if not best or required > best.required then
-                            best = {current = current, required = required, source = textValue}
+    -- Tinsel's bar may be in PlayerGui or a world-space BillboardGui/SurfaceGui.
+    for _, root in ipairs({playerGui, workspace}) do
+        for _, object in ipairs(root:GetDescendants()) do
+            if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+                local textValue = tostring(object.Text or "")
+                if textValue ~= "" then
+                    local path = ""
+                    pcall(function() path = string.lower(object:GetFullName()) end)
+                    local combinedText = textValue
+                    local parent = object.Parent
+                    if parent then
+                        for _, sibling in ipairs(parent:GetChildren()) do
+                            if sibling:IsA("TextLabel") or sibling:IsA("TextButton") or sibling:IsA("TextBox") then
+                                combinedText ..= " " .. tostring(sibling.Text or "")
+                            end
+                        end
+                    end
+                    local contextText = string.lower(combinedText)
+                    local eventPath = path:find("christmas2026event", 1, true) ~= nil
+                    local directPath = path:find("tinsel", 1, true) ~= nil
+                        or path:find("elf", 1, true) ~= nil
+                        or path:find("giftv2", 1, true) ~= nil
+                    local explicitTinselText = contextText:find("christmas plant", 1, true) ~= nil
+                        or contextText:find("tinsel", 1, true) ~= nil
+                        or contextText:find("new gift", 1, true) ~= nil
+                    local progressContext = contextText:find("gift", 1, true) ~= nil
+                        or contextText:find("point", 1, true) ~= nil
+                        or contextText:find("progress", 1, true) ~= nil
+                        or contextText:find("christmas plant", 1, true) ~= nil
+                    local pathContext = path:find("progress", 1, true) ~= nil
+                        or path:find("point", 1, true) ~= nil
+                        or path:find("gift", 1, true) ~= nil
+                    local relevant = explicitTinselText or directPath
+                        or (eventPath and (progressContext or pathContext))
+                    if relevant then
+                        local current, required = combinedText:match("(%d[%d,]*)%s*/%s*(%d[%d,]*)")
+                        current = tonumber(current and current:gsub(",", ""))
+                        required = tonumber(required and required:gsub(",", ""))
+                        if current and required and required > 0 and required <= 1000
+                            and current <= required then
+                            if not best or required > best.required then
+                                best = {current = current, required = required, source = combinedText}
+                            end
                         end
                     end
                 end
