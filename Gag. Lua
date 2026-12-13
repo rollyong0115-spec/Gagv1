@@ -510,7 +510,7 @@ addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("CHRISTMAS GIFTS")
 addToggle("christmasGiftSubmit", "Auto Submit Christmas Gifts", "Requests the Elf's Submit All action; server checks eligible points.")
-addToggle("christmasPlantCollect", "Auto Collect Christmas Plants", "Uses nearby enabled CollectPrompt crops on your own farm.")
+addToggle("christmasPlantCollect", "Auto Collect Christmas Plants", "Scans your whole farm for enabled CollectPrompt crops; server range checks may still apply.")
 
 setPage("Garden")
 section("GARDEN AUTOMATION")
@@ -1692,22 +1692,8 @@ local function collectAllRipe(now, selectedOnly)
     end
 end
 
-local ProximityPromptService = game:GetService("ProximityPromptService")
-local visibleCollectPrompts = {}
-
--- Track the same nearby CollectPrompt instances used by the game's CollectController.
-connect(ProximityPromptService.PromptShown, function(prompt)
-    if prompt and prompt:IsA("ProximityPrompt") and prompt:HasTag("CollectPrompt") then
-        visibleCollectPrompts[prompt] = true
-    end
-end)
-
-connect(ProximityPromptService.PromptHidden, function(prompt)
-    visibleCollectPrompts[prompt] = nil
-end)
-
 local function collectChristmasPlants(now)
-    if now - state.lastChristmasPlantCollect < 2 then return end
+    if now - state.lastChristmasPlantCollect < 3 then return end
     if not canCollect() then
         log("Christmas collector paused: " .. (state.pauseReason ~= "" and state.pauseReason or "collection safety check"))
         return
@@ -1726,27 +1712,31 @@ local function collectChristmasPlants(now)
         return
     end
 
+    -- Scan the entire owned plot for enabled CollectPrompt instances, not only
+    -- prompts currently shown near the player's character.
     local cropList = {}
     local seen = {}
     local promptCount = 0
-    for prompt in pairs(visibleCollectPrompts) do
-        if not prompt or not prompt.Parent or not prompt:IsDescendantOf(plants)
-            or not prompt.Enabled or not prompt:HasTag("CollectPrompt") then
-            visibleCollectPrompts[prompt] = nil
-        else
-            promptCount += 1
-            local crop = prompt.Parent.Parent
-            if crop and crop:IsA("Model") and crop:IsDescendantOf(plants)
-                and not seen[crop] and crop:FindFirstChild("Variant") then
-                seen[crop] = true
-                table.insert(cropList, crop)
+    local promptScanCount = 0
+    for _, object in ipairs(plants:GetDescendants()) do
+        if object:IsA("ProximityPrompt") and object:HasTag("CollectPrompt") then
+            promptScanCount += 1
+            if object.Enabled then
+                promptCount += 1
+                local crop = object.Parent and object.Parent.Parent
+                if crop and crop:IsA("Model") and crop:IsDescendantOf(plants)
+                    and not seen[crop] and crop:FindFirstChild("Variant") then
+                    seen[crop] = true
+                    table.insert(cropList, crop)
+                end
             end
         end
     end
 
     state.lastChristmasPlantCollect = now
     if #cropList == 0 then
-        log("Christmas collector: no visible enabled CollectPrompt crops on your farm. Move near ripe crops.")
+        log("Christmas whole-plot scan: checked " .. promptScanCount
+            .. " CollectPrompt(s); no enabled collectible crops found on your plot.")
         return
     end
 
@@ -1755,10 +1745,10 @@ local function collectChristmasPlants(now)
     end)
     if ok then
         state.fruitRequests += #cropList
-        log("Christmas prompt collector sent " .. #cropList .. " crop reference(s) from "
-            .. promptCount .. " visible CollectPrompt(s). Check inventory for confirmed collection.")
+        log("Christmas whole-plot scan sent " .. #cropList .. " crop reference(s) from "
+            .. promptCount .. " enabled prompts. Server may still reject crops outside collection range.")
     else
-        log("Christmas prompt collector failed locally: " .. tostring(err))
+        log("Christmas whole-plot collection failed locally: " .. tostring(err))
     end
 end
 local function collectAnubis(now)
