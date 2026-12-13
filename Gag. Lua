@@ -1787,15 +1787,21 @@ end
 -- Latch the finished state when the event reports completion. The event UI can
 -- remain mounted after the NPC/gift task is gone, so UI presence alone is not enough.
 local function isTinselEventFinished()
+    -- A new live gift target proves Tinsel is still active. Clear any stale
+    -- completion latch left behind by the previous gift's "Complete!" notice.
+    local liveProgress = getChristmasGiftProgress()
     if state.christmasEventFinished then
-        return true, "Tinsel event marked complete; collector stopped"
+        if liveProgress and liveProgress.current < liveProgress.required then
+            state.christmasEventFinished = false
+            log("New Tinsel gift detected (" .. liveProgress.current .. "/" .. liveProgress.required .. "); clearing previous completion state.")
+        else
+            return true, "Tinsel event marked complete; collector stopped"
+        end
     end
 
+    -- Only terminal event-wide messages count here. A completed individual
+    -- gift is handled by the live current/required progress gate instead.
     local completionPhrases = {
-        "event completed",
-        "event complete",
-        "event is over",
-        "event has ended",
         "all gifts delivered",
         "all gifts have been delivered",
         "no more gifts",
