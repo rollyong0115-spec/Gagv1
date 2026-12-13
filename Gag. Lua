@@ -1767,12 +1767,49 @@ local function shopItemAvailability(card)
     if inStock and inStock:IsA("GuiObject") then
         return inStock.Visible and not (noStock and noStock:IsA("GuiObject") and noStock.Visible)
     end
+    -- Some shop layouts omit the In_Stock badge; a positive stock count is
+    -- still usable as the availability signal in those layouts.
     return true
 end
 
--- Normal shop roots and stock labels confirmed by the in-game UI scan:
--- Seed_Shop / Gear_Shop / PetEggShop; item stock label is Main_Frame.Stock_Text.
--- Buy only when the card's Sheckles_Buy.In_Stock indicator is visible.
+local function normalShopItemName(stockLabel)
+    -- Prefer the item card that owns Main_Frame; fall back to the nearest
+    -- ancestor containing the purchase controls.
+    local mainFrame = stockLabel:FindFirstAncestor("Main_Frame")
+    local card = mainFrame and mainFrame.Parent
+    if not card then
+        local node = stockLabel.Parent
+        while node and node ~= playerGui do
+            if node:IsA("GuiObject") and node:FindFirstChild("Frame")
+                and node.Frame:FindFirstChild("Sheckles_Buy") then
+                card = node
+                break
+            end
+            node = node.Parent
+        end
+    end
+
+    local name = card and card.Name
+    if name and name ~= "" and name ~= "ScrollingFrame" and name ~= "Main_Frame" then
+        return name, card
+    end
+
+    -- If the card is generically named, use its visible title label.
+    if card then
+        for _, child in ipairs(card:GetDescendants()) do
+            if child:IsA("TextLabel") and child.Name ~= "Stock_Text"
+                and child.Visible and child.Text and child.Text ~= "" then
+                local candidate = child.Text:gsub("%s+", " "):match("^%s*(.-)%s*$")
+                if candidate and #candidate > 1 and not candidate:match("^%d+%s*/") then
+                    return candidate, card
+                end
+            end
+        end
+    end
+    return nil, card
+end
+
+-- Normal shop roots. FindFirstChild(..., true) supports nested shop ScreenGuis.
 local normalShopCache = {}
 local lastNormalShopBuy = {}
 local lastNormalShopStock = {}
@@ -1780,6 +1817,8 @@ local normalShopRootByKind = {}
 local normalShopDiagnosticAt = {}
 local NORMAL_SHOP_CACHE_REFRESH = 1
 local NORMAL_SHOP_ITEM_COOLDOWN = 2
+local NORMAL_SHOP_REQUEST_GAP = 0.35
+local NORMAL_SHOP_MAX_REQUESTS_PER_ITEM = 20
 
 local function runShop(kind, now, forceAll)
     local rootNames = {
@@ -1789,7 +1828,7 @@ local function runShop(kind, now, forceAll)
     }
     local root = nil
     for _, rootName in ipairs(rootNames[kind] or {}) do
-        root = playerGui:FindFirstChild(rootName)
+        root = playerGui:FindFirstChild(rootName, true)
         if root then break end
     end
     if not root then
@@ -1809,17 +1848,12 @@ local function runShop(kind, now, forceAll)
 
     local cache = normalShopCache[kind]
     if not cache or cache.root ~= root or now - cache.refreshedAt >= NORMAL_SHOP_CACHE_REFRESH then
-        local labels = {}
+        local labels, seen = {}, {}
         for _, object in ipairs(root:GetDescendants()) do
             if object.Name == "Stock_Text" and object:IsA("TextLabel") then
-                local card = object:FindFirstAncestorWhichIsA("Frame")
-                if card and card.Parent and card.Name == "Main_Frame" then
-                    card = card.Parent
-                else
-                    card = object.Parent and object.Parent.Parent
-                end
-                local itemName = card and card.Name
-                if itemName and itemName ~= "" and itemName ~= "ScrollingFrame" then
+                local itemName, card = normalShopItemName(object)
+                if itemName and card and not seen[itemName] then
+                    seen[itemName] = true
                     labels[#labels + 1] = {stock = object, card = card, itemName = itemName}
                 end
             end
@@ -1831,7 +1865,7 @@ local function runShop(kind, now, forceAll)
     if #cache.labels == 0 then
         if now - (normalShopDiagnosticAt[kind] or 0) >= 8 then
             normalShopDiagnosticAt[kind] = now
-            log("Auto Buy " .. kind .. ": found " .. root.Name .. " but no Main_Frame.Stock_Text item labels.")
+            log("Auto Buy " .. kind .. ": found " .. root.Name .. " but could not identify item cards/titles. Use the shop scanner and share its output.")
         end
         return
     end
@@ -1850,33 +1884,35 @@ local function runShop(kind, now, forceAll)
 
         if newlyAvailable
             and now - (lastNormalShopBuy[key] or 0) >= NORMAL_SHOP_ITEM_COOLDOWN then
-            local ok = false
-            if kind == "seeds" then
-                ok = fireRemote("BuySeedStock", "Shop", itemName)
-            elseif kind == "gear" then
-                ok = fireRemote("BuyGearStock", itemName)
-            else
-                ok = fireRemote("BuyPetEgg", itemName)
-            end
-            if ok then
-                requests += 1
-                lastNormalShopBuy[key] = now
-                if forceAll then task.wait(0.12) end
-            else
-                if now - (normalShopDiagnosticAt[kind] or 0) >= 8 then
-                    normalShopDiagnosticAt[kind] = now
-                    log("Auto Buy " .. kind .. ": purchase request failed for " .. itemName .. ".")
+            -- The captured purchase remotes accept one item per call, not a
+            -- quantity argument. Send one paced request per displayed unit.
+            local requestCount = math.min(currentStock, NORMAL_SHOP_MAX_REQUESTS_PER_ITEM)
+            local sentForItem = 0
+            for _ = 1, requestCount do
+                local ok = false
+                if kind == "seeds" then
+                    ok = fireRemote("BuySeedStock", "Shop", itemName)
+                elseif kind == "gear" then
+                    ok = fireRemote("BuyGearStock", itemName)
+                else
+                    ok = fireRemote("BuyPetEgg", itemName)
                 end
+                if not ok then break end
+                sentForItem += 1
+                requests += 1
+                task.wait(NORMAL_SHOP_REQUEST_GAP)
+                if not state.alive then break end
+            end
+            if sentForItem > 0 then
+                lastNormalShopBuy[key] = os.clock()
+                log("Auto Buy " .. kind .. ": sent " .. sentForItem .. "/" .. currentStock .. " request(s) for " .. itemName .. ". Verify actual purchases in inventory.")
             end
         end
 
-        -- Keep failed, in-stock requests retryable; record unavailable/zero stock.
-        if not available or requests > 0 or not newlyAvailable then
-            observedStock[itemName] = currentStock
-        end
+        observedStock[itemName] = currentStock
     end
     if requests > 0 then
-        log("Auto Buy " .. kind .. ": sent " .. requests .. " purchase request(s).")
+        log("Auto Buy " .. kind .. ": sent " .. requests .. " total request(s). Server acceptance is not confirmed.")
     end
 end
 
