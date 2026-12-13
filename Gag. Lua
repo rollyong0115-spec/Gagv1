@@ -46,6 +46,7 @@ local state = {
     lastCollect = 0,
     lastAnubisCollect = 0,
     lastChristmasGiftSubmit = 0,
+    lastChristmasPlantCollect = 0,
     lastShop = 0,
     lastJump = os.clock(),
     count = 0,
@@ -509,6 +510,7 @@ addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("CHRISTMAS GIFTS")
 addToggle("christmasGiftSubmit", "Auto Submit Christmas Gifts", "Requests the Elf's Submit All action; server checks eligible points.")
+addToggle("christmasPlantCollect", "Auto Collect Christmas Plants", "Collects Festive North Star plants from your own plot.")
 
 setPage("Garden")
 section("GARDEN AUTOMATION")
@@ -1638,6 +1640,39 @@ local function collectAllRipe(now, selectedOnly)
     end
 end
 
+local function collectChristmasPlants(now)
+    if now - state.lastChristmasPlantCollect < 4 then return end
+    if not canCollect() then return end
+
+    local plants = getOwnPlants()
+    local collectRemote = findRemote("Crops/Collect")
+    if not plants or not collectRemote or not collectRemote:IsA("RemoteEvent") then
+        state.pauseReason = "Christmas plant farm/collect remote unavailable"
+        return
+    end
+
+    -- The supplied Cobalt capture identifies the submitted instance by the
+    -- exact plant name. Avoid getnilinstances()/DebugId lookups: those IDs are
+    -- session-specific and cannot safely identify a plant after rejoining.
+    local submitted = 0
+    for _, plant in ipairs(plants:GetChildren()) do
+        if not state.alive or not state.switches.christmasPlantCollect then return end
+        if plant.Name == "Festive North Star" then
+            local ok = pcall(function()
+                collectRemote:FireServer({plant})
+            end)
+            if ok then submitted += 1 end
+            task.wait(0.35)
+        end
+    end
+
+    state.lastChristmasPlantCollect = now
+    if submitted > 0 then
+        log("Christmas plant collection request sent for " .. submitted
+            .. " Festive North Star plant(s). Server acceptance is not confirmed.")
+    end
+end
+
 local function collectAnubis(now)
     if now - state.lastAnubisCollect < 5 then return end
     if not canCollect() then return end
@@ -2022,6 +2057,10 @@ task.spawn(function()
             collectAllRipe(now, false)
         elseif state.switches.selectedPlants then
             collectAllRipe(now, true)
+        end
+
+        if state.switches.christmasPlantCollect then
+            collectChristmasPlants(now)
         end
 
         -- Avoid duplicate fruit collection requests when both modes are enabled.
