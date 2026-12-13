@@ -297,14 +297,22 @@ local function runScan()
     eventFolder = eventFolder and eventFolder:FindFirstChild("Christmas2026Event")
     local eventModel = Workspace:FindFirstChild("Christmas2026EventModel", true)
 
-    scanFiltered(playerGui, "PlayerGui December-event matches", function(object)
-        return isDecemberPath(object:GetFullName())
-    end)
+    -- Prioritize authoritative event data before any UI scan.
     scanFiltered(eventFolder, "ReplicatedStorage/GameEvents/Events/Christmas2026Event", function(object)
         return true
     end)
     scanFiltered(eventModel, "Workspace/Christmas2026EventModel", function(object)
         return true
+    end)
+    -- Only include clearly event-specific UI; generic Christmas-themed cosmetics,
+    -- shop items, decorations, and unrelated HUD elements are intentionally excluded.
+    scanFiltered(playerGui, "PlayerGui Tinsel/event-specific matches", function(object)
+        local p = lower(object:GetFullName())
+        return string.find(p, "christmas2026event", 1, true) ~= nil
+            or string.find(p, "tinsel", 1, true) ~= nil
+            or string.find(p, "giftv2", 1, true) ~= nil
+            or string.find(p, "christmasgif", 1, true) ~= nil
+            or string.find(p, "christmaself", 1, true) ~= nil
     end)
     scanModuleSources(eventFolder)
 
