@@ -39,6 +39,8 @@ if type(env.GAG_Christmas_Close) == "function" then
     pcall(env.GAG_Christmas_Close)
 end
 
+local CHRISTMAS_COLLECTION_TARGET = 51 -- Stop Christmas plant collection at 51 inventory items.
+
 local state = {
     alive = true,
     switches = {},
@@ -510,7 +512,7 @@ addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("CHRISTMAS GIFTS")
 addToggle("christmasGiftSubmit", "Auto Submit Christmas Gifts", "Checks the Elf's Submit All action once every 10 minutes; server confirms eligibility.")
-addToggle("christmasPlantCollect", "Auto Collect Christmas Plants", "Scans your whole farm for enabled CollectPrompt crops; server range checks may still apply.")
+addToggle("christmasPlantCollect", "Auto Collect Christmas Plants", "Stops automatically at 51/250 inventory items; scans your whole farm.")
 
 setPage("Garden")
 section("GARDEN AUTOMATION")
@@ -1704,22 +1706,23 @@ local function collectAllRipe(now, selectedOnly)
 end
 
 local function collectChristmasPlants(now)
-    if now - state.lastChristmasPlantCollect < 3 then return end
+    if now - state.lastChristmasPlantCollect < 1 then return end
 
-    -- Christmas collection must never run when inventory is full or when
-    -- the inventory counter cannot be read reliably. Fail closed for safety.
     if not state.inventoryKnown then
         state.pauseReason = "Waiting for inventory count; Christmas collection paused"
         log("Christmas collector paused: inventory count is unavailable.")
         return
     end
-    if state.count >= state.capacity then
-        state.pauseReason = "Inventory full"
-        log("Christmas collector paused: inventory full (" .. state.count .. "/" .. state.capacity .. ").")
+    if state.count >= CHRISTMAS_COLLECTION_TARGET then
+        state.switches.christmasPlantCollect = false
+        state.pauseReason = "Christmas collection target reached (" .. state.count .. "/" .. state.capacity .. ")"
+        log("Christmas plant collection stopped: target reached (" .. state.count .. "/" .. state.capacity .. ").")
         return
     end
-    if not canCollect() then
-        log("Christmas collector paused: " .. (state.pauseReason ~= "" and state.pauseReason or "collection safety check"))
+    if state.count >= state.capacity then
+        state.switches.christmasPlantCollect = false
+        state.pauseReason = "Inventory full"
+        log("Christmas collector stopped: inventory full (" .. state.count .. "/" .. state.capacity .. ").")
         return
     end
 
@@ -1736,8 +1739,6 @@ local function collectChristmasPlants(now)
         return
     end
 
-    -- Scan the entire owned plot for enabled CollectPrompt instances, not only
-    -- prompts currently shown near the player's character.
     local cropList = {}
     local seen = {}
     local promptCount = 0
@@ -1764,13 +1765,16 @@ local function collectChristmasPlants(now)
         return
     end
 
+    -- Send one crop reference at a time, then let the inventory UI replicate
+    -- before the next pass. This reduces overshoot near the 51-item target.
     local ok, err = pcall(function()
-        collectRemote:FireServer(cropList)
+        collectRemote:FireServer({cropList[1]})
     end)
     if ok then
-        state.fruitRequests += #cropList
-        log("Christmas whole-plot scan sent " .. #cropList .. " crop reference(s) from "
-            .. promptCount .. " enabled prompts. Server may still reject crops outside collection range.")
+        state.fruitRequests += 1
+        log("Christmas collector sent 1 crop request (" .. state.count .. "/"
+            .. CHRISTMAS_COLLECTION_TARGET .. " target). " .. promptCount
+            .. " enabled prompt(s) found; inventory will be checked again before the next request.")
     else
         log("Christmas whole-plot collection failed locally: " .. tostring(err))
     end
