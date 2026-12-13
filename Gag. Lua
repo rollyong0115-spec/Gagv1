@@ -514,6 +514,12 @@ addToggle("christmasPlantCollect", "Auto Collect Christmas Plants", "Collects Fe
 
 setPage("Garden")
 section("GARDEN AUTOMATION")
+local collectionDiagnostics = hint("COLLECTION DIAGNOSTICS | Waiting for collector checks.", 58)
+local function setCollectionDiagnostics(message)
+    if collectionDiagnostics and collectionDiagnostics.Parent then
+        collectionDiagnostics.Text = "COLLECTION DIAGNOSTICS | " .. tostring(message)
+    end
+end
 addToggle("allRipe", "Auto Collect All Ripe Fruits", "Collects ripe fruit without Anubis trait filtering")
 addToggle("anubis", "Auto Anubis", "Trait-based collection and event submission")
 addToggle("smart", "Smart Collect Pause", "Pause at 10 free slots; resume at 30 free slots")
@@ -1589,6 +1595,8 @@ local function collectAllRipe(now, selectedOnly)
     local collectRemote = findRemote("Crops/Collect")
     if not plants or not collectRemote or not collectRemote:IsA("RemoteEvent") then
         state.pauseReason = "Farm or collect remote unavailable"
+        setCollectionDiagnostics("Garden folder: " .. (plants and "FOUND" or "MISSING")
+            .. " | Collect remote: " .. (collectRemote and "FOUND" or "MISSING"))
         return
     end
 
@@ -1600,6 +1608,8 @@ local function collectAllRipe(now, selectedOnly)
     local serverTime = workspace:GetServerTimeNow()
     local batch = {}
     local sent = 0
+    local plantCount = #plants:GetChildren()
+    local ripeCount = 0
 
     local function sendBatch()
         if #batch == 0 then return end
@@ -1629,6 +1639,7 @@ local function collectAllRipe(now, selectedOnly)
                         and weight:IsA("NumberValue")
                         and weight.Value > 0 then
                         batch[#batch + 1] = fruit
+                        ripeCount += 1
                         if #batch >= 20 then
                             sendBatch()
                             task.wait(0.15)
@@ -1645,6 +1656,9 @@ local function collectAllRipe(now, selectedOnly)
     end
 
     sendBatch()
+    setCollectionDiagnostics("Plants: " .. plantCount .. " | Ripe fruits detected: "
+        .. ripeCount .. " | Requests sent: " .. sent .. " | Mode: "
+        .. (selectedOnly and "selected" or "all ripe"))
     if sent > 0 then
         log((selectedOnly and "Selected-plant collector" or "All-ripe collector")
             .. " sent " .. sent .. " fruit reference(s).")
