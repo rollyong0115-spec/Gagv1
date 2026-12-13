@@ -566,13 +566,36 @@ local function eventHasWord(value, words)
     return false
 end
 local function eventIsEventRoot(object, playerGui)
-    if not object or object.Parent ~= playerGui then return false end
+    if not object or object == playerGui then return false end
+    if not (object:IsA("ScreenGui") or object:IsA("GuiObject")) then return false end
     local name = eventLower(object.Name)
     if eventHasWord(name, excludedRootWords) then return false end
     if name == "events" or name == "event" or name == "eventsfolder" then return false end
-    -- Require a specific event family name; generic "event", "quest", and "mission"
-    -- containers are intentionally not accepted as event roots.
-    return eventHasWord(name, eventNameWords)
+
+    -- Accept named event interfaces anywhere below PlayerGui, including
+    -- interfaces nested under PlayerGui.Events.<EventFolder>.
+    if eventHasWord(name, eventNameWords) then return true end
+
+    -- Also accept interface-like GUI roots nested inside an Events container
+    -- when their own name is generic (for example AdventCalendar_UI).
+    local underEvents = false
+    local ancestor = object.Parent
+    while ancestor and ancestor ~= playerGui do
+        local ancestorName = eventLower(ancestor.Name)
+        if ancestorName == "events" or ancestorName:find("event", 1, true) then
+            underEvents = true
+            break
+        end
+        ancestor = ancestor.Parent
+    end
+    if not underEvents then return false end
+    return name:find("ui", 1, true) ~= nil
+        or name:find("calendar", 1, true) ~= nil
+        or name:find("quest", 1, true) ~= nil
+        or name:find("mission", 1, true) ~= nil
+        or name:find("reward", 1, true) ~= nil
+        or name:find("shop", 1, true) ~= nil
+        or name:find("boss", 1, true) ~= nil
 end
 local function eventVisible(object, playerGui)
     local node = object
@@ -649,12 +672,25 @@ local eventScanCount = 0
 local eventScanLastReport = ""
 local function scanWeeklyEvents()
     local groups, roots = {}, {}
-    for _, object in ipairs(playerGui:GetChildren()) do
+    for _, object in ipairs(playerGui:GetDescendants()) do
         if eventIsEventRoot(object, playerGui) then
-            roots[#roots + 1] = object
+            -- Keep the highest matching GUI interface in each branch so a
+            -- calendar's child frames do not appear as separate events.
+            local hasMatchingAncestor = false
+            local ancestor = object.Parent
+            while ancestor and ancestor ~= playerGui do
+                if eventIsEventRoot(ancestor, playerGui) then
+                    hasMatchingAncestor = true
+                    break
+                end
+                ancestor = ancestor.Parent
+            end
+            if not hasMatchingAncestor then
+                roots[#roots + 1] = object
+            end
         end
     end
-    table.sort(roots, function(a, b) return a.Name < b.Name end)
+    table.sort(roots, function(a, b) return a:GetFullName() < b:GetFullName() end)
     for _, root in ipairs(roots) do
         local key = root:GetFullName()
         local group = {
@@ -693,7 +729,7 @@ local function scanWeeklyEvents()
         "Scanner: Event Interfaces & Missions",
         "Player: " .. player.Name .. " | " .. os.date("%Y-%m-%d %H:%M:%S"),
         "Mode: READ-ONLY | No remotes, purchases, claims, or gameplay actions.",
-        "Specific event UI roots only; generic Events/HUD/inventory/trade roots are excluded.",
+        "Nested event interfaces are included; generic Events/HUD/inventory/trade containers are excluded.",
         "Scan #" .. eventScanCount .. " | Specific event interface groups: " .. #roots,
         ""
     }
@@ -808,7 +844,7 @@ local function scanWeeklyEvents()
     table.insert(lines, "========== SCAN COMPLETE ==========")
     eventScanLastReport = table.concat(lines, "\n")
     eventReportBox.Text = eventScanLastReport
-    eventScanStatus.Text = "Scan " .. eventScanCount .. " | Roots " .. #roots .. " | Missions " .. missionCount
+    eventScanStatus.Text = "Scan " .. eventScanCount .. " | Nested roots " .. #roots .. " | Missions " .. missionCount
     log("Weekly event scan #" .. eventScanCount .. " complete. Read-only.")
 end
 
@@ -847,7 +883,88 @@ connect(eventCopyButton.MouseButton1Click, function()
     eventScanStatus.Text = copied and "Event report copied." or "Clipboard unavailable; report is selectable below."
     if not copied then eventReportBox:CaptureFocus() end
 end)
-hint("EVENT SCANNER: identifies each event by its interface name. QUEST SCANNER: lists mission text separately. Both are read-only and never fire remotes.", 42)
+
+local function scanShopStockReadOnly()
+    local lines = {
+        "========== SHOP STOCK DIAGNOSTIC ==========",
+        "Mode: READ-ONLY | No remotes, purchases, or gameplay actions.",
+        "Player: " .. player.Name .. " | " .. os.date("%Y-%m-%d %H:%M:%S"),
+        ""
+    }
+    local shopKinds = {
+        {key = "seeds", roots = {"Seed_Shop"}},
+        {key = "gear", roots = {"Gear_Shop"}},
+        {key = "eggs", roots = {"PetEggShop", "PetShop_UI"}},
+    }
+    local totalItems = 0
+    for _, shopInfo in ipairs(shopKinds) do
+        local root
+        for _, rootName in ipairs(shopInfo.roots) do
+            root = playerGui:FindFirstChild(rootName)
+            if root then break end
+        end
+        table.insert(lines, "SHOP: " .. string.upper(shopInfo.key))
+        if not root then
+            table.insert(lines, "  Shop UI not found. Open this shop and scan again.")
+        else
+            table.insert(lines, "  ROOT: " .. root:GetFullName() .. " | " .. (eventVisible(root, playerGui) and "VISIBLE" or "HIDDEN"))
+            local seen = {}
+            local found = 0
+            for _, object in ipairs(root:GetDescendants()) do
+                if object.Name == "Stock_Text" and object:IsA("TextLabel") then
+                    local card = object:FindFirstAncestorWhichIsA("Frame")
+                    if card and card.Parent and card.Name == "Main_Frame" then
+                        card = card.Parent
+                    else
+                        card = object.Parent and object.Parent.Parent
+                    end
+                    local itemName = card and card.Name or "UNKNOWN ITEM"
+                    local unique = itemName .. "|" .. object:GetFullName()
+                    if not seen[unique] then
+                        seen[unique] = true
+                        found += 1
+                        totalItems += 1
+                        local quantity = stockCount(object)
+                        local availability = shopItemAvailability(card)
+                        local cardVisible = card and eventVisible(card, playerGui)
+                        table.insert(lines, "  ITEM: " .. itemName
+                            .. " | DISPLAYED STOCK: " .. quantity
+                            .. " | BUY INDICATOR: " .. (availability and "IN STOCK" or "NOT IN STOCK")
+                            .. " | CARD: " .. (cardVisible and "VISIBLE" or "HIDDEN"))
+                        table.insert(lines, "    PATH: " .. object:GetFullName())
+                    end
+                end
+            end
+            if found == 0 then
+                table.insert(lines, "  No Stock_Text labels found under this shop root.")
+            else
+                table.insert(lines, "  Item entries detected: " .. found)
+            end
+        end
+        table.insert(lines, "")
+    end
+    table.insert(lines, "TOTAL ITEM ENTRIES: " .. totalItems)
+    table.insert(lines, "This report reads displayed UI only; it does not prove server-side stock or purchase results.")
+    table.insert(lines, "========== DIAGNOSTIC COMPLETE ==========")
+    eventScanLastReport = table.concat(lines, "\n")
+    eventReportBox.Text = eventScanLastReport
+    eventScanStatus.Text = "Shop stock diagnostic complete | " .. totalItems .. " item entries."
+end
+
+local stockDiagnosticRow = make("Frame", {
+    Size = UDim2.new(1, -5, 0, 32),
+    BackgroundTransparency = 1,
+}, content)
+local stockDiagnosticButton = button(stockDiagnosticRow, "SCAN SHOP STOCK (READ-ONLY)", UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0), colors.tile)
+connect(stockDiagnosticButton.MouseButton1Click, function()
+    local ok, err = pcall(scanShopStockReadOnly)
+    if not ok then
+        eventScanStatus.Text = "Shop diagnostic error: " .. tostring(err)
+        warn("[GAG Shop Diagnostic] " .. tostring(err))
+    end
+end)
+
+hint("EVENT SCANNER: discovers nested event interfaces. QUEST SCANNER: lists mission text separately. SHOP STOCK SCAN: reads displayed quantities and stock indicators only. All scanners are read-only.", 42)
 
 hint("Read-only: captures visible UI text and Backpack/Equipped tool names. Take a baseline, collect/sell, then capture again. Hidden server data is not accessible.", 48)
 hint("Safety: all toggles OFF at startup. Paid restart is not enabled in this event edition.", 43)
