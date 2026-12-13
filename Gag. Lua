@@ -39,7 +39,7 @@ if type(env.GAG_Christmas_Close) == "function" then
     pcall(env.GAG_Christmas_Close)
 end
 
-local CHRISTMAS_GIFT_SUBMIT_COOLDOWN = 300
+local CHRISTMAS_GIFT_SUBMIT_COOLDOWN = 180
 local CHRISTMAS_AUTO_SELL_INTERVAL = 30
 
 local state = {
@@ -518,7 +518,7 @@ addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("TINSEL THE ELF")
 addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Stops after a gift submission; toggle OFF/ON to start the next gift.")
-addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 5 minutes while enabled.")
+addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 3 minutes while enabled.")
 addToggle("christmasAutoSell", "Auto Sell Christmas Plants", "Sells Christmas plants every 30 seconds; pauses while an active gift needs plants.")
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 
@@ -1768,8 +1768,6 @@ local function collectChristmasPlants(now)
     end
     if now - state.lastChristmasPlantCollect < 1 then return end
 
-    -- Keep the proven whole-plot collector running even when the Tinsel UI
-    -- cannot be read. Only a positively detected completed requirement stops it.
     local needsPlants, progress = christmasGiftNeedsPlants()
     if progress and not needsPlants then
         state.pauseReason = "Current Tinsel gift complete (" .. progress.current .. "/" .. progress.required .. ")"
@@ -1789,43 +1787,93 @@ local function collectChristmasPlants(now)
         return
     end
 
-    local cropList, seen = {}, {}
-    local promptCount, promptScanCount = 0, 0
+    -- Use the same plant-level ripe-fruit detection as the main All-Ripe collector.
+    -- The prompt-only scan missed plants whose CollectPrompt was absent/disabled.
+    local serverTime = workspace:GetServerTimeNow()
+    local candidates, seen = {}, {}
+    local plantCount, fruitCount, ripeCount = 0, 0, 0
+
+    for _, plant in ipairs(plants:GetChildren()) do
+        if plant:IsA("Model") then
+            local fruits = plant:FindFirstChild("Fruits")
+            if fruits then
+                plantCount += 1
+                local hasRipeFruit = false
+                for _, fruit in ipairs(fruits:GetChildren()) do
+                    if fruit:IsA("Model") then
+                        fruitCount += 1
+                        local growTime = fruit:GetAttribute("DoneGrowTime")
+                        local weight = fruit:FindFirstChild("Weight")
+                        if type(growTime) == "number"
+                            and growTime <= serverTime
+                            and weight and weight:IsA("NumberValue")
+                            and weight.Value > 0 then
+                            ripeCount += 1
+                            hasRipeFruit = true
+                        end
+                    end
+                end
+                if hasRipeFruit and not seen[plant] then
+                    seen[plant] = true
+                    table.insert(candidates, plant)
+                end
+            end
+        end
+    end
+
+    -- Keep the prompt-based route as a fallback for crop models that don't expose
+    -- the standard Fruits folder, while deduplicating against plant-level matches.
+    local promptScanCount, promptCandidateCount = 0, 0
     for _, object in ipairs(plants:GetDescendants()) do
         if object:IsA("ProximityPrompt") and object:HasTag("CollectPrompt") then
             promptScanCount += 1
             if object.Enabled then
-                promptCount += 1
                 local crop = object.Parent and object.Parent.Parent
                 if crop and crop:IsA("Model") and crop:IsDescendantOf(plants)
                     and not seen[crop] and crop:FindFirstChild("Variant") then
                     seen[crop] = true
-                    table.insert(cropList, crop)
+                    table.insert(candidates, crop)
+                    promptCandidateCount += 1
                 end
             end
         end
     end
 
     state.lastChristmasPlantCollect = now
-    if #cropList == 0 then
-        log("Tinsel whole-plot scan: checked " .. promptScanCount
-            .. " CollectPrompt(s); no enabled collectible crops found.")
+    if #candidates == 0 then
+        log("Tinsel scan: " .. plantCount .. " plant(s), " .. fruitCount
+            .. " fruit model(s), " .. ripeCount .. " ripe fruit(s), "
+            .. promptScanCount .. " CollectPrompt(s); no collectible plant found.")
         return
     end
 
-    local ok, err = pcall(function()
-        collectRemote:FireServer({cropList[1]})
-    end)
-    if ok then
-        state.fruitRequests += 1
-        local progressText = progress
-            and (progress.current .. "/" .. progress.required)
-            or "unavailable; collector fallback active"
-        log("Tinsel collector sent 1 crop request | gift progress "
-            .. progressText .. " | " .. promptCount .. " enabled prompt(s) found.")
-    else
-        log("Tinsel collection request failed locally: " .. tostring(err))
+    local sent, failed = 0, 0
+    for _, plant in ipairs(candidates) do
+        if not state.alive or state.christmasCollectPausedAfterSubmit then break end
+        if not canCollect() then break end
+        if plant and plant.Parent then
+            local ok, err = pcall(function()
+                collectRemote:FireServer({plant})
+            end)
+            if ok then
+                sent += 1
+                state.fruitRequests += 1
+            else
+                failed += 1
+                log("Tinsel collect request failed for " .. plant.Name .. ": " .. tostring(err))
+            end
+            task.wait(0.15)
+        end
     end
+
+    local progressText = progress
+        and (progress.current .. "/" .. progress.required)
+        or "unavailable; collector fallback active"
+    log("Tinsel plant scan sent " .. sent .. "/" .. #candidates
+        .. " request(s) | " .. ripeCount .. " ripe fruit(s) across "
+        .. plantCount .. " plant(s) | " .. promptCandidateCount
+        .. " prompt fallback(s) | gift progress " .. progressText
+        .. (failed > 0 and (" | failed " .. failed) or "") .. ".")
 end
 
 local function autoSellChristmasPlants(now)
