@@ -1654,10 +1654,15 @@ local function collectChristmasPlants(now)
     -- The supplied Cobalt capture identifies the submitted instance by the
     -- exact plant name. Avoid getnilinstances()/DebugId lookups: those IDs are
     -- session-specific and cannot safely identify a plant after rejoining.
+    state.lastChristmasPlantCollect = now
+    local christmasPlantNames = {
+        ["Festive North Star"] = true,
+        ["Festive Nutcracker Grove"] = true,
+    }
     local submitted = 0
     for _, plant in ipairs(plants:GetChildren()) do
         if not state.alive or not state.switches.christmasPlantCollect then return end
-        if plant.Name == "Festive North Star" then
+        if christmasPlantNames[plant.Name] then
             local ok = pcall(function()
                 collectRemote:FireServer({plant})
             end)
@@ -1666,7 +1671,6 @@ local function collectChristmasPlants(now)
         end
     end
 
-    state.lastChristmasPlantCollect = now
     if submitted > 0 then
         log("Christmas plant collection request sent for " .. submitted
             .. " Festive North Star plant(s). Server acceptance is not confirmed.")
