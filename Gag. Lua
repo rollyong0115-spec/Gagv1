@@ -39,7 +39,7 @@ if type(env.GAG_Christmas_Close) == "function" then
     pcall(env.GAG_Christmas_Close)
 end
 
-local CHRISTMAS_GIFT_SUBMIT_COOLDOWN = 180
+local CHRISTMAS_GIFT_SUBMIT_COOLDOWN = 120
 local CHRISTMAS_AUTO_SELL_INTERVAL = 30
 
 local state = {
