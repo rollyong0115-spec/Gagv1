@@ -30,7 +30,8 @@ Help maintain the user's Gagv1 project in `rollyong0115-spec/Gagv1`. The main sc
 - Tinsel / Christmas:
   - Auto Submit Gifts uses a 60-second interval unless the user changes it.
   - Christmas crop selling stays manual; never add automatic selling without explicit approval.
-  - The user chose the previously working broad ripe-crop collector, with collection pausing when the gift is complete or inventory is full.
+  - The user now wants the broad ripe-crop collector to continue harvesting after SubmitAll, even when the Tinsel gift bar says Complete; stop collection when inventory is full or a genuine safety check blocks it.
+  - Do not pause harvesting solely because the current gift progress is complete.
   - Do not silently reintroduce restrictive festive-plant or mutation eligibility filters.
   - Do not guess per-crop point values. Report only observed progress changes.
   - Treat Fruit Items inventory capacity and Tinsel gift progress as separate values; verify the UI source/path before interpreting an x/y counter.
