@@ -1257,7 +1257,30 @@ local function getOwnPlants()
     return nil
 end
 
+local function hasBackpackFullWarning()
+    -- The game can show a hard-full toast even when the inventory header
+    -- parser is stale or temporarily hidden. Treat this server/UI warning
+    -- as authoritative and stop sending further collect requests.
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+            local message = string.lower(tostring(object.Text or "")):gsub("%s+", " ")
+            if message:find("max backpack space", 1, true)
+                or message:find("backpack full", 1, true)
+                or message:find("go sell", 1, true) then
+                return true, tostring(object.Text)
+            end
+        end
+    end
+    return false, nil
+end
+
 local function canCollect()
+    local fullWarning, warningText = hasBackpackFullWarning()
+    if fullWarning then
+        state.pauseReason = "Backpack full: " .. warningText
+        return false
+    end
+
     if state.switches.smart then
         if not state.inventoryKnown then
             state.pauseReason = "Waiting for inventory count"
@@ -1693,6 +1716,8 @@ local function collectAllRipe(now, selectedOnly)
                         log("Collect request error for " .. plant.Name .. ": " .. tostring(err))
                     end
                     task.wait(0.15)
+                    -- Re-check the live full-backpack warning after each request;
+                    -- don't continue batching against a full inventory.
                     if not canCollect() then
                         setCollectionDiagnostics("PAUSED after " .. sent .. " plant request(s): "
                             .. (state.pauseReason ~= "" and state.pauseReason or "safety check"))
