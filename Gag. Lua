@@ -1777,7 +1777,7 @@ end
 -- Never guess a stage or collect against an unknown requirement.
 local christmasGiftProgressCache = nil
 local christmasGiftProgressCacheAt = 0
-local CHRISTMAS_GIFT_PROGRESS_CACHE_TTL = 3
+local CHRISTMAS_GIFT_PROGRESS_CACHE_TTL = 10
 
 local function getChristmasGiftProgress()
     local now = os.clock()
@@ -1785,8 +1785,11 @@ local function getChristmasGiftProgress()
         return christmasGiftProgressCache
     end
     local best = nil
-    -- Tinsel's bar may be in PlayerGui or a world-space BillboardGui/SurfaceGui.
-    for _, root in ipairs({playerGui, workspace}) do
+    -- Prefer the player's replicated event UI. Walking every descendant in
+    -- Workspace repeatedly is expensive and can stall the client on large farms.
+    -- If the progress bar is not exposed in PlayerGui, return nil and let the
+    -- collector continue in its safe fallback mode rather than scan the whole map.
+    for _, root in ipairs({playerGui}) do
         for _, object in ipairs(root:GetDescendants()) do
             if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
                 local textValue = tostring(object.Text or "")
@@ -2672,7 +2675,7 @@ log("Christmas Event Hub loaded. All toggles are OFF.")
 task.spawn(function()
     while state.alive and gui.Parent do
         local now = os.clock()
-        if scanRunning and now - (state.lastScan or 0) >= 3 then
+        if scanRunning and now - (state.lastScan or 0) >= 10 then
             state.lastScan = now
             takeScanSnapshot("automatic monitor")
         end
@@ -2818,7 +2821,7 @@ task.spawn(function()
             and (tostring(state.count) .. "/" .. tostring(state.capacity))
             or "unknown"
         dashboard.Text = string.format(
-            "Runtime: %s\nStatus: %s\nBag: %s | Fruit requests: %d",
+            "Runtime: %s | Loop: RUNNING\nStatus: %s\nBag: %s | Fruit requests: %d",
             formatElapsed(os.clock() - state.startedAt),
             state.pauseReason ~= "" and state.pauseReason or state.lastLog,
             bag,
