@@ -44,6 +44,7 @@ local CHRISTMAS_AUTO_SELL_INTERVAL = 30
 
 local state = {
     alive = true,
+    startedAt = os.clock(),
     switches = {},
     connections = {},
     lastCollect = 0,
@@ -78,6 +79,14 @@ local state = {
     pendingSubmit = nil,
     token = math.random(100000, 900000),
 }
+
+local function formatElapsed(seconds)
+    seconds = math.max(0, math.floor(tonumber(seconds) or 0))
+    local hours = math.floor(seconds / 3600)
+    local minutes = math.floor((seconds % 3600) / 60)
+    local secs = seconds % 60
+    return string.format("%02d:%02d:%02d", hours, minutes, secs)
+end
 
 local function log(message)
     state.lastLog = tostring(message)
@@ -521,7 +530,7 @@ addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered",
 addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 section("TINSEL THE ELF")
-addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Collects ripe crops for the active gift; pauses when the gift is complete or your backpack is full.")
+addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Keeps collecting ripe crops after gift submission; pauses when your backpack is full.")
 addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 1 minute while enabled.")
 -- Christmas plant selling is intentionally manual to protect Tinsel gift crops.
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
@@ -2234,6 +2243,9 @@ local function collectChristmasPlants(now)
 
     state.lastChristmasPlantCollect = now
     if #candidates == 0 then
+        local reason = "NO TARGETS | " .. plantCount .. " plants | " .. fruitCount
+            .. " fruit models | " .. ripeCount .. " ripe | " .. promptScanCount .. " prompts"
+        setCollectionDiagnostics(reason)
         log("Tinsel scan: " .. plantCount .. " plant(s), " .. fruitCount
             .. " fruit model(s), " .. ripeCount .. " ripe fruit(s), "
             .. promptScanCount .. " CollectPrompt(s); no collectible plant found.")
@@ -2262,6 +2274,9 @@ local function collectChristmasPlants(now)
     local progressText = progress
         and (progress.current .. "/" .. progress.required)
         or "unavailable; collector fallback active"
+    setCollectionDiagnostics("Tinsel | " .. sent .. "/" .. #candidates
+        .. " sent | " .. ripeCount .. " ripe | " .. plantCount .. " plants"
+        .. (failed > 0 and (" | " .. failed .. " failed") or ""))
     log("Tinsel plant scan sent " .. sent .. "/" .. #candidates
         .. " request(s) | " .. ripeCount .. " ripe fruit(s) across "
         .. plantCount .. " plant(s) | " .. promptCandidateCount
@@ -2803,7 +2818,8 @@ task.spawn(function()
             and (tostring(state.count) .. "/" .. tostring(state.capacity))
             or "unknown"
         dashboard.Text = string.format(
-            "Status: %s\nBag: %s | Fruit requests: %d",
+            "Runtime: %s\nStatus: %s\nBag: %s | Fruit requests: %d",
+            formatElapsed(os.clock() - state.startedAt),
             state.pauseReason ~= "" and state.pauseReason or state.lastLog,
             bag,
             state.fruitRequests + state.anubisRequests
