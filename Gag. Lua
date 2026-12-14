@@ -1206,10 +1206,32 @@ end
 env.GAG_Christmas_Close = cleanup
 connect(close.MouseButton1Click, cleanup)
 
+-- Cache PlayerGui text objects so the one-second status loop and repeated
+-- collector safety checks do not each enumerate the entire UI tree.
+local playerGuiTextCache = {}
+local playerGuiTextCacheAt = 0
+local PLAYER_GUI_TEXT_CACHE_TTL = 2
+
+local function getPlayerGuiTextObjects(now)
+    now = now or os.clock()
+    if now - playerGuiTextCacheAt >= PLAYER_GUI_TEXT_CACHE_TTL
+        or #playerGuiTextCache == 0 then
+        local refreshed = {}
+        for _, object in ipairs(playerGui:GetDescendants()) do
+            if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+                refreshed[#refreshed + 1] = object
+            end
+        end
+        playerGuiTextCache = refreshed
+        playerGuiTextCacheAt = now
+    end
+    return playerGuiTextCache
+end
+
 local function getInventory()
     -- The live inventory header can display either "Fruit Items (1/250)"
     -- or simply "Items (1/250)". Do not require the word "Fruit".
-    for _, object in ipairs(playerGui:GetDescendants()) do
+    for _, object in ipairs(getPlayerGuiTextObjects()) do
         if object:IsA("TextLabel") or object:IsA("TextButton") then
             local label = tostring(object.Text or "")
             local current, maximum = label:match(
@@ -1261,8 +1283,8 @@ local function hasBackpackFullWarning()
     -- The game can show a hard-full toast even when the inventory header
     -- parser is stale or temporarily hidden. Treat this server/UI warning
     -- as authoritative and stop sending further collect requests.
-    for _, object in ipairs(playerGui:GetDescendants()) do
-        if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+    for _, object in ipairs(getPlayerGuiTextObjects()) do
+        if object.Parent then
             local message = string.lower(tostring(object.Text or "")):gsub("%s+", " ")
             if message:find("max backpack space", 1, true)
                 or message:find("backpack full", 1, true)
@@ -1744,7 +1766,15 @@ end
 
 -- Read current/required gift points from the live Tinsel/Christmas event UI.
 -- Never guess a stage or collect against an unknown requirement.
+local christmasGiftProgressCache = nil
+local christmasGiftProgressCacheAt = 0
+local CHRISTMAS_GIFT_PROGRESS_CACHE_TTL = 3
+
 local function getChristmasGiftProgress()
+    local now = os.clock()
+    if now - christmasGiftProgressCacheAt < CHRISTMAS_GIFT_PROGRESS_CACHE_TTL then
+        return christmasGiftProgressCache
+    end
     local best = nil
     -- Tinsel's bar may be in PlayerGui or a world-space BillboardGui/SurfaceGui.
     for _, root in ipairs({playerGui, workspace}) do
@@ -1795,6 +1825,8 @@ local function getChristmasGiftProgress()
             end
         end
     end
+    christmasGiftProgressCache = best
+    christmasGiftProgressCacheAt = now
     return best
 end
 
@@ -2123,7 +2155,9 @@ local function tinselDescribeMetadata(instance)
 end
 
 local function collectChristmasPlants(now)
-    if now - state.lastChristmasPlantCollect < 1 then return end
+    -- A full farm scan once per second can hitch the client. Four-second
+    -- cadence is sufficient for ripe crops and leaves the rest of the game responsive.
+    if now - state.lastChristmasPlantCollect < 4 then return end
 
     -- Keep harvesting ripe crops after SubmitAll, even if the current Tinsel
     -- gift bar reads Complete. Stop only for inventory capacity / safety checks;
@@ -2177,19 +2211,22 @@ local function collectChristmasPlants(now)
         end
     end
 
-    -- Keep the prompt-based route as a fallback for crop models that don't expose
-    -- the standard Fruits folder, while deduplicating against plant-level matches.
+    -- Only perform the expensive descendant/prompt fallback when the normal
+    -- Fruits-folder scan found nothing. This avoids traversing the same farm twice
+    -- on every collection cycle.
     local promptScanCount, promptCandidateCount = 0, 0
-    for _, object in ipairs(plants:GetDescendants()) do
-        if object:IsA("ProximityPrompt") and object:HasTag("CollectPrompt") then
-            promptScanCount += 1
-            if object.Enabled then
-                local crop = object.Parent and object.Parent.Parent
-                if crop and crop:IsA("Model") and crop:IsDescendantOf(plants)
-                    and not seen[crop] and crop:FindFirstChild("Variant") then
-                    seen[crop] = true
-                    table.insert(candidates, crop)
-                    promptCandidateCount += 1
+    if #candidates == 0 then
+        for _, object in ipairs(plants:GetDescendants()) do
+            if object:IsA("ProximityPrompt") and object:HasTag("CollectPrompt") then
+                promptScanCount += 1
+                if object.Enabled then
+                    local crop = object.Parent and object.Parent.Parent
+                    if crop and crop:IsA("Model") and crop:IsDescendantOf(plants)
+                        and not seen[crop] and crop:FindFirstChild("Variant") then
+                        seen[crop] = true
+                        table.insert(candidates, crop)
+                        promptCandidateCount += 1
+                    end
                 end
             end
         end
