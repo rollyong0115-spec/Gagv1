@@ -2100,11 +2100,10 @@ end
 local function collectChristmasPlants(now)
     if now - state.lastChristmasPlantCollect < 1 then return end
 
-    local needsPlants, progress = christmasGiftNeedsPlants()
-    if progress and not needsPlants then
-        state.pauseReason = "Current Tinsel gift complete (" .. progress.current .. "/" .. progress.required .. ")"
-        return
-    end
+    -- Keep harvesting ripe crops after SubmitAll, even if the current Tinsel
+    -- gift bar reads Complete. Stop only for inventory capacity / safety checks;
+    -- a completed gift must not strand ripe crops in the garden.
+    local progress = getChristmasGiftProgress()
     if not canCollect() then return end
 
     local plants = getOwnPlants()
