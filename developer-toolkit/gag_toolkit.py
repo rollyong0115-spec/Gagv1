@@ -175,11 +175,11 @@ def cmd_event_report(args) -> int:
     }
     for line in lines:
         low = line.lower()
-        if any(tag in low for tag in ("active candidate", "[active]", "active event")):
+        if any(tag in low for tag in ("active candidate", "visible candidate", "[active]", "active event")):
             sections["active_or_candidate"].append(line)
         if any(tag in low for tag in ("uncertain", "leftover", "hidden", "ended")):
             sections["uncertain_or_hidden"].append(line)
-        if any(word in low for word in ("mission", "objective", "quest", "requirement", "task")):
+        if any(word in low for word in ("mission", "objective", "quest", "requirement", "task", "[storage]", "[world]")):
             sections["missions_and_objectives"].append(line)
         if any(word in low for word in ("shop", "stock", "sold out", "price", "restock")):
             sections["shop_and_stock"].append(line)
