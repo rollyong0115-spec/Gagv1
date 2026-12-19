@@ -88,6 +88,14 @@ python developer-toolkit/gag_toolkit.py event-report event-scan.txt
 
 The report groups lines that look like active event candidates, hidden/uncertain panels, missions, shop/stock, and progress/timers. It cannot independently confirm that an event is active.
 
+### 5. GAG Explorer Lite (read-only in-game UI hierarchy)
+
+The separate `GAGReadOnlyExplorer.lua` file provides a small Dex-inspired browser for UI objects exposed under your own `LocalPlayer.PlayerGui`. It can filter by object name, class, path, or visible text and reports whether UI elements are visible or hidden.
+
+Open the file from the repository and run it in an authorized test session. Open the event panel first, then try filters such as `christmas`, `event`, `seed`, `pet`, or a rumored item name. Review the report as clues, not proof of unreleased content.
+
+**Scope and safety:** this is not a full Dex replacement. It does not inspect `CoreGui`, other players, scripts, remotes, server-only data, or hidden server assets. It does not edit properties, execute code from the game, call HTTP, or change gameplay state. It only lists UI objects exposed under your own `PlayerGui`. A missing result does not prove content is absent.
+
 ## Suggested workflow
 
 1. Pull the latest repository changes.
