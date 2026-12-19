@@ -176,7 +176,7 @@ local function scan()
     local objects = playerGui:GetDescendants()
 
     for _, object in ipairs(objects) do
-        if object ~= screen and (object:IsA("ScreenGui") or object:IsA("GuiObject")) then
+        if not object:IsDescendantOf(screen) and (object:IsA("ScreenGui") or object:IsA("GuiObject")) then
             local textValue = safeText(object)
             local path = safePath(object)
             local haystack = string.lower(table.concat({
