@@ -448,7 +448,6 @@ local function addToggle(key, title, description, parent)
         toggleButton.BackgroundColor3 = state.switches[key] and colors.accent or colors.tile
 
         if key == "elfredAutoSubmit" then
-            elfredLastResult = state.switches[key] and "Enabled; waiting for next attempt" or "Disabled"
             updateElfredReport()
         elseif key == "wonderWaterMonitor" and wonderWaterMonitorStatus then
             wonderWaterMonitorStatus.Text = state.switches[key]
