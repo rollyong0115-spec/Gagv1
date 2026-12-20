@@ -406,6 +406,7 @@ local function hint(text, height)
 end
 
 local wonderWaterMonitorStatus
+local wonderWaterTestStatus
 local getPlayerGuiTextObjects
 
 local function addToggle(key, title, description, parent)
@@ -449,6 +450,10 @@ local function addToggle(key, title, description, parent)
             wonderWaterMonitorStatus.Text = state.switches[key]
                 and "WONDER WATER MONITOR | ON | READ-ONLY | Checking event UI..."
                 or "WONDER WATER MONITOR | OFF | READ-ONLY"
+        elseif key == "wonderWaterTest" and wonderWaterTestStatus then
+            wonderWaterTestStatus.Text = state.switches[key]
+                and "WONDER WATER TEST | SIMULATION ONLY | Waiting for progress..."
+                or "WONDER WATER TEST | OFF"
         end
 
         if key == "anubis" and state.switches[key] then
@@ -551,6 +556,15 @@ wonderWaterMonitorStatus = hint(
     42
 )
 addToggle("wonderWaterMonitor", "Wonder Water Monitor (READ-ONLY)", "Tracks Christmas Plants progress and visible Wonder Water rewards. Does NOT submit plants.")
+wonderWaterTestStatus = hint(
+    "WONDER WATER TEST | OFF | Local simulation only; no live submission request is sent.",
+    42
+)
+addToggle(
+    "wonderWaterTest",
+    "Wonder Water Test Mode (SIMULATION)",
+    "Tests progress-change detection, 1-second pacing, and duplicate protection locally. Sends no game request."
+)
 
 local wonderWaterMonitorLastUpdate = 0
 
@@ -595,6 +609,58 @@ local function readWonderWaterProgress()
         end
     end
     return nil
+end
+
+-- Local-only test harness for the separate Wonder Water progress flow.
+-- It deliberately never looks up or invokes a RemoteEvent.
+local WONDER_WATER_TEST_COOLDOWN = 1
+local wonderWaterTestLastAttempt = 0
+local wonderWaterTestLastProgressKey = nil
+local wonderWaterTestAttempts = 0
+
+local function updateWonderWaterTest(now)
+    if not wonderWaterTestStatus or not wonderWaterTestStatus.Parent then return end
+    if not state.switches.wonderWaterTest then
+        wonderWaterTestStatus.Text = "WONDER WATER TEST | OFF"
+        return
+    end
+
+    local progress = readWonderWaterProgress()
+    if not progress then
+        wonderWaterTestStatus.Text = "WONDER WATER TEST | ON | Waiting for visible Christmas Plants progress..."
+        return
+    end
+
+    local progressKey = tostring(progress.current) .. "/" .. tostring(progress.required)
+    if progressKey == wonderWaterTestLastProgressKey then
+        wonderWaterTestStatus.Text = string.format(
+            "WONDER WATER TEST | DUPLICATE BLOCKED | %s | Simulated attempts: %d | No request sent",
+            progressKey,
+            wonderWaterTestAttempts
+        )
+        return
+    end
+
+    local remaining = WONDER_WATER_TEST_COOLDOWN - (now - wonderWaterTestLastAttempt)
+    if remaining > 0 then
+        wonderWaterTestStatus.Text = string.format(
+            "WONDER WATER TEST | COOLDOWN %.1fs | %s | No request sent",
+            remaining,
+            progressKey
+        )
+        return
+    end
+
+    wonderWaterTestLastAttempt = now
+    wonderWaterTestLastProgressKey = progressKey
+    wonderWaterTestAttempts += 1
+    wonderWaterTestStatus.Text = string.format(
+        "WONDER WATER TEST | SIMULATED #%d | Progress %s | 1s cooldown | No live request sent",
+        wonderWaterTestAttempts,
+        progressKey
+    )
+    log("Wonder Water TEST ONLY: simulated submission checkpoint at " .. progressKey
+        .. ". Duplicate guard recorded; no remote was invoked.")
 end
 
 local function readVisibleWonderWaterCount()
@@ -649,6 +715,19 @@ task.spawn(function()
             warn("[GAG Wonder Water Monitor] " .. tostring(err))
         end
         task.wait(3)
+    end
+end)
+
+-- Independent local test worker: 1-second minimum interval, progress-change
+-- deduplication, and explicit simulation-only status. No live event is called.
+task.spawn(function()
+    while state.alive and wonderWaterTestStatus and wonderWaterTestStatus.Parent do
+        local ok, err = pcall(updateWonderWaterTest, os.clock())
+        if not ok then
+            wonderWaterTestStatus.Text = "WONDER WATER TEST | Error: " .. tostring(err)
+            warn("[GAG Wonder Water Test] " .. tostring(err))
+        end
+        task.wait(0.2)
     end
 end)
 
