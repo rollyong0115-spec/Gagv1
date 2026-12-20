@@ -2835,6 +2835,7 @@ local function collectElfredChristmasCrops(now)
             candidates[#candidates + 1] = entry
         end
         if source == "prompt" then entry.fromPrompt = true end
+        if source == "nil capture" then entry.fromNilTarget = true end
         for _, cycle in ipairs(fruitCycles or {}) do
             entry.fruitCycles[cycle.fruit] = cycle.growTime
         end
@@ -2885,23 +2886,19 @@ local function collectElfredChristmasCrops(now)
         end
     end
 
-    -- Cobalt capture fallback. When a detached target exposes fruit readiness,
-    -- require a fresh ripe growth cycle. Otherwise allow a paced retry only for
-    -- known event targets carrying the crop's Variant marker.
+    -- Match the user's Cobalt capture directly:
+    -- getnilinstances() -> object.Name / DebugId lookup -> FireServer({object}).
+    -- The capture does NOT require a Fruits folder, Weight, DoneGrowTime, or
+    -- Variant child on this detached target, so do not gate nil targets on them.
     if type(getnilinstances) == "function" then
         local ok, objects = pcall(getnilinstances)
         if ok and type(objects) == "table" then
             for _, object in ipairs(objects) do
                 if typeof(object) == "Instance" and isElfredChristmasCrop(object) then
                     nilMatchCount += 1
-                    local fruitCycles, hasFresh = getElfredFreshRipeFruits(object, serverTime, now)
-                    if fruitCycles then
-                        if hasFresh then
-                            addCandidate(object, fruitCycles, "nil ripe fruit")
-                        end
-                    elseif object:FindFirstChild("Variant")
-                        and now - (elfredFallbackAttempts[object] or -math.huge) >= ELFRED_FALLBACK_RETRY_SECONDS then
-                        addCandidate(object, nil, "nil fallback")
+                    local lastAttempt = elfredFallbackAttempts[object] or -math.huge
+                    if now - lastAttempt >= ELFRED_FALLBACK_RETRY_SECONDS then
+                        addCandidate(object, nil, "nil capture")
                     end
                 end
             end
@@ -2913,7 +2910,7 @@ local function collectElfredChristmasCrops(now)
             .. " | fruit folders: " .. fruitFolderCount
             .. " | ripe fruits: " .. ripeFruitCount
             .. " | prompts: " .. promptCount
-            .. " | nil matches: " .. nilMatchCount
+            .. " | Cobalt nil matches: " .. nilMatchCount
             .. " | fresh targets: 0"
         return
     end
@@ -2932,7 +2929,7 @@ local function collectElfredChristmasCrops(now)
             for fruit, growTime in pairs(entry.fruitCycles) do
                 elfredFruitAttempts[fruit] = {growTime = growTime, at = now}
             end
-            if entry.source == "nil fallback" then
+            if entry.fromNilTarget then
                 elfredFallbackAttempts[entry.target] = now
             end
             if entry.fromPrompt then
@@ -2949,7 +2946,7 @@ local function collectElfredChristmasCrops(now)
     state.lastLog = "Elfred collect | sent " .. sent .. "/" .. #candidates
         .. " | ripe fruits: " .. ripeFruitCount
         .. " | prompts: " .. promptCount
-        .. " | nil matches: " .. nilMatchCount
+        .. " | Cobalt nil matches: " .. nilMatchCount
         .. (failed > 0 and (" | failed: " .. failed) or "")
 end
 
