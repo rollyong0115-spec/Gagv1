@@ -673,6 +673,7 @@ local candyCaneData = {
     candyDataUpdates = 0,
     lastDataStreamAction = "None",
     lastDataStreamSchema = "None",
+    lastDataStreamShape = "Not received",
     lastCandyDataKey = "None",
     dataStreamRemoteFound = false,
     effectRemoteFound = false,
@@ -933,6 +934,7 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "Last DataStream Action/Schema: " .. tostring(candyCaneData.lastDataStreamAction)
             .. " / " .. tostring(candyCaneData.lastDataStreamSchema),
         "Last Candy Data Key: " .. tostring(candyCaneData.lastCandyDataKey),
+        "Last DataStream Shape: " .. tostring(candyCaneData.lastDataStreamShape),
         "Effect Remote Found: " .. tostring(candyCaneData.effectRemoteFound),
         "Notification Remote Found: " .. tostring(candyCaneData.notificationRemoteFound),
         "Cleanup Seconds Remaining: " .. tostring(candyCaneData.cleanupDeadline
@@ -1727,6 +1729,75 @@ else
     candyCaneData.lastEffect = "Effect RemoteEvent not found"
 end
 
+-- DataStream's Reformat15 profile payload can arrive as an array of
+-- {path, value} updates OR as nested/keyed tables. Read both shapes.
+local function candyCaneFieldFromKey(key, parentPath)
+    local rawKey = tostring(key or "")
+    local normalized = string.lower(rawKey):gsub("\\\\", "/"):gsub("%.", "/"):gsub("/+", "/")
+    local parent = string.lower(tostring(parentPath or "")):gsub("\\\\", "/"):gsub("%.", "/")
+    local fullPath = parent .. "/" .. normalized
+    local inEventScope = string.find(fullPath, "candycanechase", 1, true) ~= nil
+    local fieldNames = {"CandyCanes", "RainCollected", "RainId", "RewardsClaimed"}
+    for _, name in ipairs(fieldNames) do
+        local lowerName = string.lower(name)
+        if normalized == lowerName or string.sub(normalized, -#lowerName - 1) == "/" .. lowerName then
+            if inEventScope or string.find(normalized, "candycanechase", 1, true) then
+                return name
+            end
+        end
+    end
+    return nil
+end
+
+local function applyCandyCaneDataValue(field, value, keyLabel)
+    if not field or value == nil or type(value) == "table" then return false end
+    local valueType = type(value)
+    if field == "RainId" then
+        if valueType ~= "string" or value == "" then return false end
+        candyCaneData.rainId = value
+    elseif field == "CandyCanes" then
+        local numberValue = tonumber(value)
+        if numberValue == nil then return false end
+        candyCaneData.candyCanes = tostring(numberValue)
+    elseif field == "RainCollected" then
+        local numberValue = tonumber(value)
+        if numberValue == nil then return false end
+        candyCaneData.rainCollected = tostring(numberValue)
+    elseif field == "RewardsClaimed" then
+        if valueType ~= "string" and valueType ~= "number" and valueType ~= "boolean" then return false end
+        candyCaneData.rewardsClaimed = tostring(value)
+    else
+        return false
+    end
+    candyCaneData.candyDataUpdates += 1
+    candyCaneData.lastCandyDataKey = tostring(keyLabel or field)
+    return true
+end
+
+local function summarizeDataStreamShape(value)
+    if type(value) ~= "table" then return "arg3=" .. type(value) end
+    local parts = {}
+    local count = 0
+    for key, child in pairs(value) do
+        count += 1
+        local piece = tostring(key) .. ":" .. type(child)
+        if type(child) == "table" then
+            local childKeys = {}
+            local childCount = 0
+            for childKey in pairs(child) do
+                childCount += 1
+                if childCount <= 4 then
+                    childKeys[#childKeys + 1] = tostring(childKey)
+                end
+            end
+            piece = piece .. "{" .. table.concat(childKeys, ",") .. (childCount > 4 and ",…" or "") .. "}"
+        end
+        parts[#parts + 1] = piece
+        if count >= 8 then break end
+    end
+    return "arg3=table{" .. table.concat(parts, ";") .. (count >= 8 and ";…" or "") .. "}"
+end
+
 local candyCaneDataStream = events:FindFirstChild("DataStream")
 candyCaneData.dataStreamRemoteFound = candyCaneDataStream ~= nil and candyCaneDataStream:IsA("RemoteEvent")
 if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
@@ -1734,35 +1805,44 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
         candyCaneData.dataStreamPackets += 1
         candyCaneData.lastDataStreamAction = tostring(action)
         candyCaneData.lastDataStreamSchema = tostring(schema)
+        candyCaneData.lastDataStreamShape = summarizeDataStreamShape(updates)
         if action ~= "UpdateData" or type(updates) ~= "table" then return end
+
         local changed = false
-        for _, update in ipairs(updates) do
-            if type(update) == "table" then
-                local key = tostring(update[1] or "")
-                local value = update[2]
-                if key == "ROOT/Christmas2026Event/CandyCaneChase/CandyCanes" then
-                    candyCaneData.candyCanes = tostring(value)
+        local visitedNodes = 0
+        local function walkDataStream(node, parentPath, depth)
+            if type(node) ~= "table" or depth > 9 or visitedNodes >= 2500 then return end
+            visitedNodes += 1
+
+            -- Common keyed record formats: {Key = path, Value = value},
+            -- {Path = path, Value = value}, and positional {path, value}.
+            local pairKey = rawget(node, 1) or rawget(node, "Key") or rawget(node, "key")
+                or rawget(node, "Path") or rawget(node, "path")
+            local pairValue = rawget(node, 2)
+            if pairValue == nil then
+                pairValue = rawget(node, "Value") or rawget(node, "value")
+            end
+            if type(pairKey) == "string" then
+                local field = candyCaneFieldFromKey(pairKey, parentPath)
+                if applyCandyCaneDataValue(field, pairValue, pairKey) then
                     changed = true
-                    candyCaneData.candyDataUpdates += 1
-                    candyCaneData.lastCandyDataKey = tostring(update[1])
-                elseif key == "ROOT/Christmas2026Event/CandyCaneChase/RainCollected" then
-                    candyCaneData.rainCollected = tostring(value)
-                    changed = true
-                    candyCaneData.candyDataUpdates += 1
-                    candyCaneData.lastCandyDataKey = tostring(update[1])
-                elseif key == "ROOT/Christmas2026Event/CandyCaneChase/RainId" then
-                    candyCaneData.rainId = tostring(value)
-                    changed = true
-                    candyCaneData.candyDataUpdates += 1
-                    candyCaneData.lastCandyDataKey = tostring(update[1])
-                elseif key == "ROOT/Christmas2026Event/CandyCaneChase/RewardsClaimed" then
-                    candyCaneData.rewardsClaimed = tostring(value)
-                    changed = true
-                    candyCaneData.candyDataUpdates += 1
-                    candyCaneData.lastCandyDataKey = tostring(update[1])
+                end
+            end
+
+            for key, child in pairs(node) do
+                local field = candyCaneFieldFromKey(key, parentPath)
+                if field and type(child) ~= "table" then
+                    if applyCandyCaneDataValue(field, child, tostring(parentPath) .. "/" .. tostring(key)) then
+                        changed = true
+                    end
+                elseif type(child) == "table" then
+                    local nextPath = tostring(parentPath or "") .. "/" .. tostring(key)
+                    walkDataStream(child, nextPath, depth + 1)
                 end
             end
         end
+
+        walkDataStream(updates, "", 0)
         if changed then
             local liveRainId = tostring(candyCaneData.rainId or "Unknown")
             local liveCanes = tonumber(candyCaneData.candyCanes)
