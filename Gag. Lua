@@ -1733,21 +1733,35 @@ end
 
 -- DataStream's Reformat15 profile payload can arrive as an array of
 -- {path, value} updates OR as nested/keyed tables. Read both shapes.
-local function candyCaneFieldFromKey(key, parentPath)
+local function candyCaneFieldFromKey(key)
+    -- The captured Reformat15 payload uses these exact profile paths.
+    -- Match the full event prefix; do not depend on a parent table name.
     local rawKey = tostring(key or "")
-    local normalized = string.lower(rawKey):gsub("\\\\", "/"):gsub("%.", "/"):gsub("/+", "/")
-    local parent = string.lower(tostring(parentPath or "")):gsub("\\\\", "/"):gsub("%.", "/")
-    local fullPath = parent .. "/" .. normalized
-    local inEventScope = string.find(fullPath, "candycanechase", 1, true) ~= nil
-    local fieldNames = {"CandyCanes", "RainCollected", "RainId", "RewardsClaimed"}
-    for _, name in ipairs(fieldNames) do
-        local lowerName = string.lower(name)
-        if normalized == lowerName or string.sub(normalized, -#lowerName - 1) == "/" .. lowerName then
-            if inEventScope or string.find(normalized, "candycanechase", 1, true) then
-                return name
-            end
-        end
+    local normalized = string.lower(rawKey)
+        :gsub("\\", "/")
+        :gsub("%.", "/")
+        :gsub("/+", "/")
+        :gsub("^/+", "")
+        :gsub("/+$", "")
+
+    local prefix = "root/christmas2026event/candycanechase/"
+    local prefixStart = string.find(normalized, prefix, 1, true)
+    if not prefixStart then return nil end
+
+    local beforePrefix = string.sub(normalized, 1, prefixStart - 1)
+    if beforePrefix ~= "" and string.sub(beforePrefix, -1) ~= "/" then
+        return nil
     end
+
+    local fieldName = string.sub(normalized, prefixStart + #prefix)
+    if fieldName == "candycanes" then
+        return "CandyCanes"
+    elseif fieldName == "raincollected" then
+        return "RainCollected"
+    elseif fieldName == "rewardsclaimed" then
+        return "RewardsClaimed"
+    end
+    -- RainId is not in the captured profile updates; RainStarted owns it.
     return nil
 end
 
@@ -1820,39 +1834,41 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
 
         local changed = false
         local visitedNodes = 0
-        local function walkDataStream(node, parentPath, depth)
-            if type(node) ~= "table" or depth > 9 or visitedNodes >= 2500 then return end
+        local function walkDataStream(node, depth)
+            if type(node) ~= "table" or depth > 10 or visitedNodes >= 2500 then return end
             visitedNodes += 1
 
-            -- Common keyed record formats: {Key = path, Value = value},
-            -- {Path = path, Value = value}, and positional {path, value}.
-            local pairKey = rawget(node, 1) or rawget(node, "Key") or rawget(node, "key")
+            -- Reformat15 records are commonly positional {fullProfilePath, value}.
+            -- Also accept named Key/Path + Value records and direct path-keyed maps.
+            local pairKey = rawget(node, 1)
+                or rawget(node, "Key") or rawget(node, "key")
                 or rawget(node, "Path") or rawget(node, "path")
             local pairValue = rawget(node, 2)
             if pairValue == nil then
-                pairValue = rawget(node, "Value") or rawget(node, "value")
+                pairValue = rawget(node, "Value")
+                if pairValue == nil then pairValue = rawget(node, "value") end
             end
+
             if type(pairKey) == "string" then
-                local field = candyCaneFieldFromKey(pairKey, parentPath)
+                local field = candyCaneFieldFromKey(pairKey)
                 if applyCandyCaneDataValue(field, pairValue, pairKey) then
                     changed = true
                 end
             end
 
             for key, child in pairs(node) do
-                local field = candyCaneFieldFromKey(key, parentPath)
-                if field and type(child) ~= "table" then
-                    if applyCandyCaneDataValue(field, child, tostring(parentPath) .. "/" .. tostring(key)) then
+                if type(key) == "string" and type(child) ~= "table" then
+                    local field = candyCaneFieldFromKey(key)
+                    if applyCandyCaneDataValue(field, child, key) then
                         changed = true
                     end
                 elseif type(child) == "table" then
-                    local nextPath = tostring(parentPath or "") .. "/" .. tostring(key)
-                    walkDataStream(child, nextPath, depth + 1)
+                    walkDataStream(child, depth + 1)
                 end
             end
         end
 
-        walkDataStream(updates, "", 0)
+        walkDataStream(updates, 0)
         if changed then
             local liveRainId = tostring(candyCaneData.rainId or "Unknown")
             local liveCanes = tonumber(candyCaneData.candyCanes)
