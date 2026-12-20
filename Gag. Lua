@@ -1056,6 +1056,10 @@ end
 
 local function startCandyCaneCollector()
     if not state.alive or not state.switches.autoCandyCaneChase then return end
+    if state.switches.autoCandyCaneTeleport then
+        updateCandyCaneChaseStatus("Auto TP is also ON; turn OFF one mode so they do not fight over your character.")
+        return
+    end
     if not candyCaneData.active then
         updateCandyCaneChaseStatus("Enabled | waiting for Candy Cane rain.")
         return
@@ -1105,6 +1109,7 @@ local function startCandyCaneCollector()
             and state.alive
             and gui.Parent
             and state.switches.autoCandyCaneChase
+            and not state.switches.autoCandyCaneTeleport
             and candyCaneData.active
             and tostring(candyCaneData.rainId) == rainId
             and character.Parent
@@ -1285,6 +1290,10 @@ end
 
 local function startCandyCaneTeleportCollector()
     if not state.alive or not state.switches.autoCandyCaneTeleport then return end
+    if state.switches.autoCandyCaneChase then
+        updateCandyCaneTeleportStatus("Auto Walk is also ON; turn OFF one mode so they do not fight over your character.")
+        return
+    end
     if not candyCaneData.active then
         updateCandyCaneTeleportStatus("Enabled | waiting for Candy Cane rain.")
         return
@@ -1328,6 +1337,7 @@ local function startCandyCaneTeleportCollector()
             and state.alive
             and gui.Parent
             and state.switches.autoCandyCaneTeleport
+            and not state.switches.autoCandyCaneChase
             and candyCaneData.active
             and tostring(candyCaneData.rainId) == rainId
             and character.Parent
@@ -1599,15 +1609,17 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
                 candyCaneRuntime.lastProgressAt = os.clock()
                 candyCaneRuntime.diagnostic = "Server progress updated to " .. tostring(progress)
             end
-            if state.switches.autoCandyCaneChase
-                and candyCaneData.active
-                and not candyCaneRuntime.collecting
+            if candyCaneData.active
                 and liveRainId ~= ""
                 and liveRainId ~= "Unknown" then
-                if type(state.candyCaneStart) == "function" then
+                if state.switches.autoCandyCaneChase
+                    and not candyCaneRuntime.collecting
+                    and type(state.candyCaneStart) == "function" then
                     pcall(state.candyCaneStart)
                 end
-                if type(state.candyCaneTeleportStart) == "function" then
+                if state.switches.autoCandyCaneTeleport
+                    and not candyCaneRuntime.teleporting
+                    and type(state.candyCaneTeleportStart) == "function" then
                     pcall(state.candyCaneTeleportStart)
                 end
             end
