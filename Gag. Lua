@@ -2137,9 +2137,11 @@ end)
 
 addToggle("selectedPlants", "Auto Collect Selected Plants", "Collects ripe fruit only from selected plants; does not uproot crops")
 
-local ALL_RIPE_SCAN_INTERVAL = 2
-local ALL_RIPE_REQUEST_GAP = 0.08
+local ALL_RIPE_SCAN_INTERVAL = 3
+local ALL_RIPE_REQUEST_GAP = 0.10
+local ALL_RIPE_FRUIT_RETRY_SECONDS = 8
 local allRipeCollectBusy = false
+local allRipeFruitAttempts = setmetatable({}, {__mode = "k"})
 
 local function collectAllRipe(now, selectedOnly)
     if allRipeCollectBusy then return end
@@ -2166,95 +2168,132 @@ local function collectAllRipe(now, selectedOnly)
     end
 
     allRipeCollectBusy = true
-    setCollectionDiagnostics("Scanning your farm now | mode: " .. (selectedOnly and "selected plants" or "all ripe plants"))
+    setCollectionDiagnostics("Immediate scan queued | mode: "
+        .. (selectedOnly and "selected plants" or "all ripe plants"))
 
     task.spawn(function()
         local workerOK, workerError = pcall(function()
             local serverTime = workspace:GetServerTimeNow()
-    local plantCount = #plants:GetChildren()
-    local fruitsFolderCount = 0
-    local fruitModelCount = 0
-    local ripeCount = 0
-    local plantsWithRipeFruit = 0
-    local sent = 0
-    local firstFruitShape = nil
+            local plantCount = #plants:GetChildren()
+            local fruitsFolderCount = 0
+            local fruitModelCount = 0
+            local ripeCount = 0
+            local freshRipeCount = 0
+            local plantsWithRipeFruit = 0
+            local sent = 0
+            local firstFruitShape = nil
 
-    -- Match the user's Cobalt-captured Collect payload: FireServer({plantInstance}).
-    -- The capture passed the plant Model itself, not the child fruit Models.
-    for _, plant in ipairs(plants:GetChildren()) do
-        local modeEnabled = selectedOnly and state.switches.selectedPlants or (not selectedOnly and state.switches.allRipe)
-        if not state.alive or not modeEnabled then return end
-        if (not selectedOnly or selectedPlants[plant]) and plant:IsA("Model") then
-            local fruits = plant:FindFirstChild("Fruits")
-            if fruits then
-                fruitsFolderCount += 1
-                local plantHasRipeFruit = false
-                for _, fruit in ipairs(fruits:GetChildren()) do
-                    if not firstFruitShape then
-                        local attributeNames = {}
-                        for attributeName, attributeValue in pairs(fruit:GetAttributes()) do
-                            table.insert(attributeNames, attributeName .. "=" .. tostring(attributeValue) .. " (" .. typeof(attributeValue) .. ")")
-                        end
-                        local childNames = {}
-                        for _, child in ipairs(fruit:GetChildren()) do
-                            table.insert(childNames, child.Name .. ":" .. child.ClassName)
-                        end
-                        firstFruitShape = fruit.Name .. " [" .. fruit.ClassName .. "]"
-                            .. " | attrs: " .. (#attributeNames > 0 and table.concat(attributeNames, ", ") or "none")
-                            .. " | children: " .. (#childNames > 0 and table.concat(childNames, ", ") or "none")
-                    end
-                    if fruit:IsA("Model") then
-                        fruitModelCount += 1
-                        local growTime = fruit:GetAttribute("DoneGrowTime")
-                        local weight = fruit:FindFirstChild("Weight")
-                        if type(growTime) == "number"
-                            and growTime <= serverTime
-                            and weight
-                            and weight:IsA("NumberValue")
-                            and weight.Value > 0 then
-                            ripeCount += 1
-                            plantHasRipeFruit = true
-                        end
-                    end
-                end
+            -- Keep the same verified target/payload as the existing Auto Harvest:
+            -- send the plant model in a one-item array when a child fruit is ripe.
+            for plantIndex, plant in ipairs(plants:GetChildren()) do
+                local modeEnabled = selectedOnly and state.switches.selectedPlants
+                    or (not selectedOnly and state.switches.allRipe)
+                if not state.alive or not modeEnabled then return end
 
-                if plantHasRipeFruit then
-                    plantsWithRipeFruit += 1
-                    local ok, err = pcall(function()
-                        collectRemote:FireServer({plant})
-                    end)
-                    if ok then
-                        sent += 1
-                        state.fruitRequests += 1
-                    else
-                        log("Collect request error for " .. plant.Name .. ": " .. tostring(err))
-                    end
-                    task.wait(ALL_RIPE_REQUEST_GAP)
-                    -- Re-check the live full-backpack warning after each request;
-                    -- don't continue batching against a full inventory.
-                    if not canCollect() then
-                        setCollectionDiagnostics("PAUSED after " .. sent .. " plant request(s): "
-                            .. (state.pauseReason ~= "" and state.pauseReason or "safety check"))
-                        break
+                if (not selectedOnly or selectedPlants[plant]) and plant:IsA("Model") then
+                    local fruits = plant:FindFirstChild("Fruits")
+                    if fruits then
+                        fruitsFolderCount += 1
+                        local freshCycles = {}
+                        for _, fruit in ipairs(fruits:GetChildren()) do
+                            if not firstFruitShape then
+                                local attributeNames = {}
+                                for attributeName, attributeValue in pairs(fruit:GetAttributes()) do
+                                    table.insert(attributeNames, attributeName .. "=" .. tostring(attributeValue) .. " (" .. typeof(attributeValue) .. ")")
+                                end
+                                local childNames = {}
+                                for _, child in ipairs(fruit:GetChildren()) do
+                                    table.insert(childNames, child.Name .. ":" .. child.ClassName)
+                                end
+                                firstFruitShape = fruit.Name .. " [" .. fruit.ClassName .. "]"
+                                    .. " | attrs: " .. (#attributeNames > 0 and table.concat(attributeNames, ", ") or "none")
+                                    .. " | children: " .. (#childNames > 0 and table.concat(childNames, ", ") or "none")
+                            end
+
+                            if fruit:IsA("Model") then
+                                fruitModelCount += 1
+                                local growTime = fruit:GetAttribute("DoneGrowTime")
+                                local weight = fruit:FindFirstChild("Weight")
+                                if type(growTime) == "number"
+                                    and growTime <= serverTime
+                                    and weight
+                                    and weight:IsA("NumberValue")
+                                    and weight.Value > 0 then
+                                    ripeCount += 1
+                                    local previous = allRipeFruitAttempts[fruit]
+                                    local newGrowthCycle = not previous or previous.growTime ~= growTime
+                                    local retryDue = previous and (now - previous.at) >= ALL_RIPE_FRUIT_RETRY_SECONDS
+                                    if newGrowthCycle or retryDue then
+                                        freshCycles[fruit] = growTime
+                                        freshRipeCount += 1
+                                    end
+                                end
+                            end
+                        end
+
+                        if next(freshCycles) ~= nil then
+                            plantsWithRipeFruit += 1
+                            local ok, err = pcall(function()
+                                collectRemote:FireServer({plant})
+                            end)
+                            if ok then
+                                sent += 1
+                                state.fruitRequests += 1
+                                local attemptedAt = os.clock()
+                                for fruit, growTime in pairs(freshCycles) do
+                                    allRipeFruitAttempts[fruit] = {
+                                        growTime = growTime,
+                                        at = attemptedAt
+                                    }
+                                end
+                            else
+                                log("Collect request error for " .. plant.Name .. ": " .. tostring(err))
+                            end
+
+                            if sent > 0 and sent % 10 == 0 then
+                                local inventoryText = state.inventoryKnown
+                                    and (tostring(state.count) .. "/" .. tostring(state.capacity))
+                                    or "unknown"
+                                setCollectionDiagnostics(
+                                    "Collecting | requests: " .. sent
+                                    .. " | scan: " .. plantIndex .. "/" .. plantCount
+                                    .. " | ripe: " .. ripeCount
+                                    .. " | inventory: " .. inventoryText
+                                )
+                            end
+
+                            task.wait(ALL_RIPE_REQUEST_GAP)
+
+                            -- The main loop remains responsive while this worker runs,
+                            -- so inventory count and full-backpack warnings stay current.
+                            if not canCollect() then
+                                setCollectionDiagnostics("PAUSED after " .. sent .. " plant request(s): "
+                                    .. (state.pauseReason ~= "" and state.pauseReason or "safety check"))
+                                break
+                            end
+                        end
                     end
                 end
             end
-        end
-    end
 
-    setCollectionDiagnostics("Plants: " .. plantCount .. " | Fruit folders: " .. fruitsFolderCount
-        .. " | Fruit models: " .. fruitModelCount .. " | Ripe fruits: " .. ripeCount
-        .. " | Plants sent: " .. sent .. " | " .. (selectedOnly and "selected" or "all ripe"))
-    if ripeCount == 0 and firstFruitShape then
-        log("Collector inspection: " .. firstFruitShape)
-    elseif ripeCount == 0 then
-        log("Collector inspection: no child named Fruits was found under the selected plot plants.")
-    end
-    if sent > 0 then
-        log((selectedOnly and "Selected-plant collector" or "All-ripe collector")
-            .. " sent " .. sent .. " plant reference(s) using the Cobalt-captured {plant} payload.")
-    end
+            setCollectionDiagnostics("Plants: " .. plantCount
+                .. " | Fruit folders: " .. fruitsFolderCount
+                .. " | Fruit models: " .. fruitModelCount
+                .. " | Ripe fruits: " .. ripeCount
+                .. " | Fresh this cycle: " .. freshRipeCount
+                .. " | Plants sent: " .. sent
+                .. " | " .. (selectedOnly and "selected" or "all ripe"))
+            if ripeCount == 0 and firstFruitShape then
+                log("Collector inspection: " .. firstFruitShape)
+            elseif ripeCount == 0 then
+                log("Collector inspection: no child named Fruits was found under the selected plot plants.")
+            end
+            if sent > 0 then
+                log((selectedOnly and "Selected-plant collector" or "All-ripe collector")
+                    .. " sent " .. sent .. " plant reference(s) using the Cobalt-captured {plant} payload.")
+            end
         end)
+
         allRipeCollectBusy = false
         if not workerOK then
             state.pauseReason = "Collector worker error: " .. tostring(workerError)
