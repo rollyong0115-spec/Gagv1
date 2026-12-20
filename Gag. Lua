@@ -566,6 +566,64 @@ addToggle(
     "Tests progress-change detection, 1-second pacing, and duplicate protection locally. Sends no game request."
 )
 
+local wonderWaterTestCopyBox = make("TextBox", {
+    Size = UDim2.new(1, -5, 0, 58),
+    BackgroundColor3 = colors.tile,
+    BorderSizePixel = 0,
+    Text = wonderWaterTestStatus.Text,
+    PlaceholderText = "Wonder Water test status will appear here...",
+    PlaceholderColor3 = colors.muted,
+    TextColor3 = colors.text,
+    Font = Enum.Font.Code,
+    TextSize = 9,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    ClearTextOnFocus = false,
+    MultiLine = true,
+    TextEditable = false,
+}, content)
+round(wonderWaterTestCopyBox, 8)
+
+local wonderWaterCopyRow = make("Frame", {
+    Size = UDim2.new(1, -5, 0, 30),
+    BackgroundTransparency = 1,
+}, content)
+local wonderWaterCopyButton = button(
+    wonderWaterCopyRow,
+    "COPY WONDER WATER STATUS",
+    UDim2.fromOffset(0, 0),
+    UDim2.new(1, 0, 1, 0),
+    colors.tile
+)
+connect(wonderWaterTestStatus:GetPropertyChangedSignal("Text"), function()
+    if wonderWaterTestCopyBox and wonderWaterTestCopyBox.Parent then
+        wonderWaterTestCopyBox.Text = wonderWaterTestStatus.Text
+    end
+end)
+connect(wonderWaterCopyButton.MouseButton1Click, function()
+    local report = tostring(wonderWaterTestStatus.Text or "")
+    local copied = false
+    for _, name in ipairs({"setclipboard", "toclipboard"}) do
+        local fn = env[name]
+        if type(fn) == "function" then
+            local ok = pcall(fn, report)
+            if ok then copied = true break end
+        end
+    end
+    wonderWaterCopyButton.Text = copied and "COPIED!" or "SELECT TEXT ABOVE TO COPY"
+    if not copied then
+        wonderWaterTestCopyBox.Text = report
+        wonderWaterTestCopyBox:CaptureFocus()
+        wonderWaterTestCopyBox.CursorPosition = #wonderWaterTestCopyBox.Text + 1
+    end
+    task.delay(2, function()
+        if wonderWaterCopyButton and wonderWaterCopyButton.Parent then
+            wonderWaterCopyButton.Text = "COPY WONDER WATER STATUS"
+        end
+    end)
+end)
+
 local wonderWaterMonitorLastUpdate = 0
 
 local function isWonderWaterTextObject(object)
