@@ -750,6 +750,56 @@ local function scanCandyCaneWorldObjects()
                 end
             end
         end
+
+        -- Inspect the inside of the known event model as well. Its children may
+        -- use generic names, so a name-only Candy/Cane filter would miss them.
+        local chaseModel = world:FindFirstChild("CandyCaneChaseModel", true)
+        local canesContainer = chaseModel
+            and chaseModel:FindFirstChild("CandyCanes", true)
+        table.insert(lines, "")
+        table.insert(lines, "=== CANDY CANES MODEL STRUCTURE ===")
+        if not chaseModel then
+            table.insert(lines, "CandyCaneChaseModel not found.")
+        elseif not canesContainer then
+            table.insert(lines, candyCaneObjectPath(chaseModel) .. " found, but CandyCanes child not found.")
+        else
+            table.insert(lines, "Container: " .. candyCaneObjectPath(canesContainer)
+                .. " | " .. canesContainer.ClassName)
+            local detailed = 0
+            for _, object in ipairs(canesContainer:GetDescendants()) do
+                detailed += 1
+                local positionText = ""
+                if object:IsA("BasePart") then
+                    pcall(function()
+                        local p = object.Position
+                        positionText = string.format(" | Position: %.1f, %.1f, %.1f", p.X, p.Y, p.Z)
+                    end)
+                elseif object:IsA("Model") then
+                    pcall(function()
+                        local p = object:GetPivot().Position
+                        positionText = string.format(" | Pivot: %.1f, %.1f, %.1f", p.X, p.Y, p.Z)
+                    end)
+                end
+                local attributesText = ""
+                pcall(function()
+                    local attributes = object:GetAttributes()
+                    local keys = {}
+                    for key in pairs(attributes) do table.insert(keys, key) end
+                    table.sort(keys)
+                    for _, key in ipairs(keys) do
+                        attributesText = attributesText .. " | " .. key .. "=" .. tostring(attributes[key])
+                    end
+                end)
+                table.insert(candyCaneData.worldCandidates,
+                    "[MODEL] " .. candyCaneObjectPath(object)
+                    .. " | " .. object.ClassName .. positionText .. attributesText)
+                if detailed >= 200 then
+                    table.insert(candyCaneData.worldCandidates, "[Model detail capped at 200 descendants.]")
+                    break
+                end
+            end
+            table.insert(lines, "Descendants listed: " .. tostring(math.min(detailed, 200)))
+        end
     end)
     candyCaneData.lastWorldScan = os.date("%H:%M:%S")
     if not scanOK then
@@ -766,7 +816,7 @@ local function scanCandyCaneWorldObjects()
             end
         end
         candyCaneWorldStatus.Text = "WORLD SCAN | " .. tostring(#candyCaneData.worldCandidates)
-            .. " candidate(s) | " .. candyCaneData.lastWorldScan
+            .. " candidate/detail line(s) | " .. candyCaneData.lastWorldScan
     end
     table.insert(lines, "")
     table.insert(lines, "Last Effect: " .. tostring(candyCaneData.lastEffect))
