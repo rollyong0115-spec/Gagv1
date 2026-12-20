@@ -555,11 +555,12 @@ local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 -- ELFR﻿ED: keep this section intentionally minimal.
 section("ELFRED")
 local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | Waiting", 26)
-addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Automatically submits eligible Christmas Tree crops every 15 seconds.")
+addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Collects ripe Christmas crop plants on your own farm every 3 seconds.")
+addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits eligible Christmas crops every 3 seconds.")
 
 local wonderWaterMonitorLastUpdate = 0
 local readWonderWaterProgress
-local ELfred_SUBMIT_COOLDOWN = 15
+local ELfred_SUBMIT_COOLDOWN = 3
 local elfredLastSubmitAt = -ELfred_SUBMIT_COOLDOWN
 local elfredSubmitAttempts = 0
 local elfredLastBefore = nil
@@ -2716,6 +2717,108 @@ local function collectChristmasPlants(now)
         .. (failed > 0 and (" | failed " .. failed) or "") .. ".")
 end
 
+-- Elfred-only collector: restricts requests to known Christmas crop plant models
+-- on the local player's own farm. The server payload shape matches the captured
+-- Crops.Collect call: FireServer({plantInstance}).
+local ELFRED_CHRISTMAS_CROP_NAMES = {
+    ["Festive Carrot"] = true,
+    ["Festive Festive Carrot"] = true,
+    ["Festive Santa's Boot"] = true,
+    ["Festive Merry Mistletoe"] = true,
+    ["Festive Pinepuff"] = true,
+    ["Festive Cocoa Bush"] = true,
+    ["Festive Peppermint Stick"] = true,
+    ["Festive Jinglepine"] = true,
+    ["Festive Frostspice"] = true,
+    ["Festive Nutcracker Grove"] = true,
+    ["Festive North Star"] = true,
+    ["Holly Blossom"] = true,
+    ["Peppermint Delight"] = true,
+}
+
+local function isElfredChristmasCrop(plant)
+    if not plant then return false end
+    local name = tostring(plant.Name or "")
+    if ELFRED_CHRISTMAS_CROP_NAMES[name] then return true end
+    -- Some live models omit the "Festive " prefix even when planted from the
+    -- event seed. Only match names from the explicit event crop allowlist.
+    local withoutPrefix = name:gsub("^Festive%s+", "")
+    local aliases = {
+        ["Carrot"] = true,
+        ["Santa's Boot"] = true,
+        ["Merry Mistletoe"] = true,
+        ["Pinepuff"] = true,
+        ["Cocoa Bush"] = true,
+        ["Peppermint Stick"] = true,
+        ["Jinglepine"] = true,
+        ["Frostspice"] = true,
+        ["Nutcracker Grove"] = true,
+        ["North Star"] = true,
+    }
+    return aliases[withoutPrefix] == true
+end
+
+local function collectElfredChristmasCrops(now)
+    if now - (state.lastElfredChristmasCollect or 0) < 3 then return end
+    if not canCollect() then return end
+
+    local plants = getOwnPlants()
+    local collectRemote = findRemote("Crops/Collect")
+    if not plants or not collectRemote or not collectRemote:IsA("RemoteEvent") then
+        state.lastElfredChristmasCollect = now
+        state.lastLog = "Elfred collector waiting for own farm / Crops.Collect"
+        return
+    end
+
+    state.lastElfredChristmasCollect = now
+    local serverTime = workspace:GetServerTimeNow()
+    local candidates = {}
+    for _, plant in ipairs(plants:GetChildren()) do
+        if plant:IsA("Model") and isElfredChristmasCrop(plant) then
+            local fruits = plant:FindFirstChild("Fruits")
+            local ripe = false
+            if fruits then
+                for _, fruit in ipairs(fruits:GetChildren()) do
+                    if fruit:IsA("Model") then
+                        local growTime = fruit:GetAttribute("DoneGrowTime")
+                        local weight = fruit:FindFirstChild("Weight")
+                        if type(growTime) == "number" and growTime <= serverTime
+                            and weight and weight:IsA("NumberValue") and weight.Value > 0 then
+                            ripe = true
+                            break
+                        end
+                    end
+                end
+            end
+            if ripe then
+                candidates[#candidates + 1] = plant
+            end
+        end
+    end
+
+    local sent = 0
+    for _, plant in ipairs(candidates) do
+        if not state.alive or not state.switches.elfredChristmasCollect then break end
+        if not canCollect() then break end
+        if plant and plant.Parent then
+            local ok, err = pcall(function()
+                collectRemote:FireServer({plant})
+            end)
+            if ok then
+                sent += 1
+                state.fruitRequests += 1
+            else
+                log("Elfred crop collect failed for " .. plant.Name .. ": " .. tostring(err))
+            end
+            task.wait(0.15)
+        end
+    end
+
+    if sent > 0 then
+        log("Elfred collector sent " .. sent .. " Christmas crop request(s).")
+    end
+end
+
 local function autoSellChristmasPlants(now)
     if not state.switches.christmasAutoSell then return end
     if now - state.lastChristmasAutoSell < CHRISTMAS_AUTO_SELL_INTERVAL then return end
@@ -3152,6 +3255,10 @@ task.spawn(function()
 
         if state.switches.christmasPlantCollect then
             collectChristmasPlants(now)
+        end
+
+        if state.switches.elfredChristmasCollect then
+            collectElfredChristmasCrops(now)
         end
 
         -- Wonder Water monitor runs independently of the main automation loop.
