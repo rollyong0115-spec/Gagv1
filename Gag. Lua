@@ -447,8 +447,8 @@ local function addToggle(key, title, description, parent)
 
         if key == "wonderWaterMonitor" and wonderWaterMonitorStatus then
             wonderWaterMonitorStatus.Text = state.switches[key]
-                and "WONDER WATER | Monitor ON | Checking event UI..."
-                or "WONDER WATER | Monitor OFF"
+                and "WONDER WATER MONITOR | ON | READ-ONLY | Checking event UI..."
+                or "WONDER WATER MONITOR | OFF | READ-ONLY"
         end
 
         if key == "anubis" and state.switches[key] then
@@ -547,10 +547,10 @@ local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 -- WONDER WATER STATUS: read-only detection for the separate Christmas tree submission event.
 -- The event remote is identified for diagnostics only; this monitor never invokes it.
 wonderWaterMonitorStatus = hint(
-    "WONDER WATER | Monitor OFF | Open the Christmas tree event UI.",
+    "WONDER WATER MONITOR | READ-ONLY | This feature does not submit plants. Submit manually at Lumberjack Larry.",
     42
 )
-addToggle("wonderWaterMonitor", "Wonder Water Monitor", "Read-only Christmas Plants progress, event availability, and visible reward tracking")
+addToggle("wonderWaterMonitor", "Wonder Water Monitor (READ-ONLY)", "Tracks Christmas Plants progress and visible Wonder Water rewards. Does NOT submit plants.")
 
 local wonderWaterMonitorLastUpdate = 0
 
@@ -617,7 +617,7 @@ end
 local function updateWonderWaterMonitor(now)
     if not wonderWaterMonitorStatus or not wonderWaterMonitorStatus.Parent then return end
     if not state.switches.wonderWaterMonitor then
-        wonderWaterMonitorStatus.Text = "WONDER WATER | Monitor OFF"
+        wonderWaterMonitorStatus.Text = "WONDER WATER MONITOR | OFF | READ-ONLY; no plant submission"
         return
     end
     if now - wonderWaterMonitorLastUpdate < 3 then return end
