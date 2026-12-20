@@ -448,7 +448,15 @@ local function addToggle(key, title, description, parent)
         toggleButton.Text = state.switches[key] and "ON" or "OFF"
         toggleButton.BackgroundColor3 = state.switches[key] and colors.accent or colors.tile
 
-        if key == "elfredAutoSubmit" then
+        if key == "allRipe" and state.switches[key] then
+            -- Queue an immediate first scan instead of waiting for the previous
+            -- four-second cooldown from an earlier toggle session.
+            state.lastCollect = -math.huge
+            log("Auto Collect All Ripe Fruits enabled; immediate scan queued.")
+        elseif key == "selectedPlants" and state.switches[key] then
+            state.lastSelectedCollect = -math.huge
+            log("Selected-plant collector enabled; immediate scan queued.")
+        elseif key == "elfredAutoSubmit" then
             updateElfredReport()
         elseif key == "wonderWaterMonitor" and wonderWaterMonitorStatus then
             wonderWaterMonitorStatus.Text = state.switches[key]
@@ -2129,9 +2137,14 @@ end)
 
 addToggle("selectedPlants", "Auto Collect Selected Plants", "Collects ripe fruit only from selected plants; does not uproot crops")
 
+local ALL_RIPE_SCAN_INTERVAL = 2
+local ALL_RIPE_REQUEST_GAP = 0.08
+local allRipeCollectBusy = false
+
 local function collectAllRipe(now, selectedOnly)
+    if allRipeCollectBusy then return end
     local previousCollect = selectedOnly and (state.lastSelectedCollect or 0) or state.lastCollect
-    if now - previousCollect < 4 then return end
+    if now - previousCollect < ALL_RIPE_SCAN_INTERVAL then return end
     if not canCollect() then
         setCollectionDiagnostics("PAUSED: " .. (state.pauseReason ~= "" and state.pauseReason or "collection safety check"))
         return
@@ -2152,7 +2165,12 @@ local function collectAllRipe(now, selectedOnly)
         state.lastCollect = now
     end
 
-    local serverTime = workspace:GetServerTimeNow()
+    allRipeCollectBusy = true
+    setCollectionDiagnostics("Scanning your farm now | mode: " .. (selectedOnly and "selected plants" or "all ripe plants"))
+
+    task.spawn(function()
+        local workerOK, workerError = pcall(function()
+            local serverTime = workspace:GetServerTimeNow()
     local plantCount = #plants:GetChildren()
     local fruitsFolderCount = 0
     local fruitModelCount = 0
@@ -2164,7 +2182,8 @@ local function collectAllRipe(now, selectedOnly)
     -- Match the user's Cobalt-captured Collect payload: FireServer({plantInstance}).
     -- The capture passed the plant Model itself, not the child fruit Models.
     for _, plant in ipairs(plants:GetChildren()) do
-        if not state.alive or (not state.switches.allRipe and not state.switches.selectedPlants) then return end
+        local modeEnabled = selectedOnly and state.switches.selectedPlants or (not selectedOnly and state.switches.allRipe)
+        if not state.alive or not modeEnabled then return end
         if (not selectedOnly or selectedPlants[plant]) and plant:IsA("Model") then
             local fruits = plant:FindFirstChild("Fruits")
             if fruits then
@@ -2210,7 +2229,7 @@ local function collectAllRipe(now, selectedOnly)
                     else
                         log("Collect request error for " .. plant.Name .. ": " .. tostring(err))
                     end
-                    task.wait(0.15)
+                    task.wait(ALL_RIPE_REQUEST_GAP)
                     -- Re-check the live full-backpack warning after each request;
                     -- don't continue batching against a full inventory.
                     if not canCollect() then
@@ -2235,6 +2254,14 @@ local function collectAllRipe(now, selectedOnly)
         log((selectedOnly and "Selected-plant collector" or "All-ripe collector")
             .. " sent " .. sent .. " plant reference(s) using the Cobalt-captured {plant} payload.")
     end
+        end)
+        allRipeCollectBusy = false
+        if not workerOK then
+            state.pauseReason = "Collector worker error: " .. tostring(workerError)
+            setCollectionDiagnostics(state.pauseReason)
+            warn("[GAG All-Ripe Collector] " .. tostring(workerError))
+        end
+    end)
 end
 
 -- Read current/required gift points from the live Tinsel/Christmas event UI.
