@@ -583,7 +583,8 @@ addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered",
 addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 
--- Candy Cane Chase research monitor. Read-only: no movement, Collect, or Claim calls.
+-- Candy Cane Chase research + optional movement feature.
+-- The monitor is read-only; Auto Chase uses normal Humanoid movement and never calls Collect/Claim.
 section("CANDY CANE CHASE | RESEARCH")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
 addToggle("autoCandyCaneChase", "Auto Chase Candy Canes (BETA)", "Walks toward the nearest Candy/Cane-named world target during rain.")
@@ -627,6 +628,7 @@ local function candyCaneObjectPosition(object)
 end
 local function scanCandyCaneTargets()
     local candidates = {}
+    candyCaneRuntime.lastScan = os.clock()
     local character = player.Character
     local ok, descendants = pcall(function()
         return game:GetService("Workspace"):GetDescendants()
@@ -884,6 +886,9 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
             if progress and progress ~= candyCaneRuntime.lastProgress then
                 candyCaneRuntime.lastProgress = progress
                 candyCaneRuntime.lastProgressAt = os.clock()
+                if candyCaneRuntime.target and candyCaneRuntime.target.object then
+                    candyCaneRuntime.blacklist[candyCaneRuntime.target.object] = os.clock() + 10
+                end
                 candyCaneRuntime.target = nil
                 candyCaneRuntime.targetNearSince = nil
                 candyCaneRuntime.diagnostic = "Progress updated to " .. tostring(progress) .. "; finding next target."
