@@ -1074,6 +1074,30 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
             end
         end
         if changed then
+            local liveRainId = tostring(candyCaneData.rainId or "Unknown")
+            local liveCanes = tonumber(candyCaneData.candyCanes)
+
+            -- Recover the current rain when this script is loaded after the
+            -- RainStarted effect/notification has already fired. The captured
+            -- DataStream snapshot contains RainId and CandyCanes together.
+            if liveRainId ~= "" and liveRainId ~= "Unknown"
+                and liveCanes ~= nil and liveCanes > 0 then
+                candyCaneData.active = true
+                if candyCaneRuntime.collectionRainId ~= liveRainId then
+                    candyCaneRuntime.collectionGeneration += 1
+                    candyCaneRuntime.collecting = false
+                    candyCaneRuntime.collectionRainId = liveRainId
+                    candyCaneRuntime.completedRainId = nil
+                    candyCaneRuntime.sentIndices = {}
+                    candyCaneRuntime.requestsSent = 0
+                    candyCaneRuntime.acceptedProgress = 0
+                    candyCaneRuntime.claimStatus = "Not claimed"
+                end
+                if candyCaneData.lastEffect == "Waiting for Effect event" then
+                    candyCaneData.lastEffect = "Rain state recovered from DataStream"
+                end
+            end
+
             local progress = tonumber(candyCaneData.rainCollected)
             if progress and progress ~= candyCaneRuntime.lastProgress then
                 if candyCaneRuntime.lastProgress ~= nil and progress > candyCaneRuntime.lastProgress then
@@ -1086,7 +1110,8 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
             if state.switches.autoCandyCaneChase
                 and candyCaneData.active
                 and not candyCaneRuntime.collecting
-                and tostring(candyCaneData.rainId) ~= "Unknown" then
+                and liveRainId ~= ""
+                and liveRainId ~= "Unknown" then
                 if type(state.candyCaneStart) == "function" then
                     pcall(state.candyCaneStart)
                 end
