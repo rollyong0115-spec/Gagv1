@@ -286,8 +286,16 @@ end
 if notification and notification:IsA("RemoteEvent") then
     connect(notification.OnClientEvent, function(message)
         local plain = tostring(message or ""):gsub("<[^>]->", "")
-        if plain:lower():find("candy cane", 1, true) then
+        local lower = plain:lower()
+        if lower:find("candy cane", 1, true) then
             state.lastNotification = safeText(plain)
+            if lower:find("raining candy canes", 1, true) then
+                state.active = true
+                state.activeText = "ACTIVE"
+            elseif lower:find("stopped falling", 1, true) then
+                state.active = false
+                state.activeText = "STOPPED FALLING"
+            end
             updateStatus()
         end
     end)
