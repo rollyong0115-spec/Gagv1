@@ -11,6 +11,8 @@ A collection of Lua event-inspection scripts and small developer utilities for r
 
 ### Event and UI inspection scripts
 - `ChristmasEventScanner.lua` and `ChristmasEventScanner_v3.lua` — Christmas-event inspection utilities.
+- `CandyCaneChaseResearch.lua` — read-only Candy Cane rain/progress monitor and Workspace candidate scanner.
+- `CandyCaneChase_RESEARCH.md` — verified capture protocol, measurements, unknowns, and next capture steps.
 - `CandyCaneChaseResearch.lua` — read-only Candy Cane rain/progress monitor and Workspace candidate scanner; does not move the player or call collection remotes.
 - `GAGWeeklyEventScanner.lua` — weekly-event and mission inspection.
 - `UniversalEventMissionScanner.lua` — general event/mission UI inspection.
