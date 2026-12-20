@@ -442,6 +442,12 @@ local function addToggle(key, title, description, parent)
         toggleButton.Text = state.switches[key] and "ON" or "OFF"
         toggleButton.BackgroundColor3 = state.switches[key] and colors.accent or colors.tile
 
+        if key == "wonderWaterMonitor" and wonderWaterMonitorStatus then
+            wonderWaterMonitorStatus.Text = state.switches[key]
+                and "WONDER WATER | Monitor ON | Checking event UI..."
+                or "WONDER WATER | Monitor OFF"
+        end
+
         if key == "anubis" and state.switches[key] then
             state.anubisDone = false
             state.pendingSubmit = nil
@@ -630,6 +636,18 @@ local function updateWonderWaterMonitor(now)
     )
 end
 
+-- Run the read-only monitor independently so a slow collector/shop loop cannot
+-- leave the status label stuck at its initial OFF text after the toggle is enabled.
+task.spawn(function()
+    while state.alive and wonderWaterMonitorStatus and wonderWaterMonitorStatus.Parent do
+        local ok, err = pcall(updateWonderWaterMonitor, os.clock())
+        if not ok then
+            wonderWaterMonitorStatus.Text = "WONDER WATER | Monitor error: " .. tostring(err)
+            warn("[GAG Wonder Water Monitor] " .. tostring(err))
+        end
+        task.wait(3)
+    end
+end)
 
 setPage("Tools")
 section("TOOLS & AUTOMATION")
@@ -2821,7 +2839,7 @@ task.spawn(function()
             collectChristmasPlants(now)
         end
 
-        updateWonderWaterMonitor(now)
+        -- Wonder Water monitor runs independently of the main automation loop.
 
         -- Avoid duplicate fruit collection requests when both modes are enabled.
         if state.switches.anubis then
