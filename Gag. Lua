@@ -556,6 +556,52 @@ wonderWaterMonitorStatus = hint(
     42
 )
 addToggle("wonderWaterMonitor", "Wonder Water Monitor (READ-ONLY)", "Tracks Christmas Plants progress and visible Wonder Water rewards. Does NOT submit plants.")
+local wonderWaterDiagnosticBox = make("TextBox", {
+    Size = UDim2.new(1, -5, 0, 112),
+    BackgroundColor3 = colors.tile,
+    BorderSizePixel = 0,
+    Text = "WONDER WATER DIAGNOSTICS | OFF",
+    PlaceholderText = "Enable Wonder Water Monitor to collect read-only diagnostics.",
+    PlaceholderColor3 = colors.muted,
+    TextColor3 = colors.text,
+    Font = Enum.Font.Code,
+    TextSize = 9,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    ClearTextOnFocus = false,
+    MultiLine = true,
+    TextEditable = false,
+}, content)
+round(wonderWaterDiagnosticBox, 8)
+local wonderWaterDiagnosticCopyButton = button(
+    content,
+    "COPY WONDER WATER DIAGNOSTICS",
+    UDim2.fromOffset(0, 0),
+    UDim2.new(1, -5, 0, 30),
+    colors.tile
+)
+local wonderWaterDiagnosticReport = "WONDER WATER DIAGNOSTICS | OFF"
+connect(wonderWaterDiagnosticCopyButton.MouseButton1Click, function()
+    local copied = false
+    for _, name in ipairs({"setclipboard", "toclipboard"}) do
+        local fn = env[name]
+        if type(fn) == "function" then
+            local ok = pcall(fn, wonderWaterDiagnosticReport)
+            if ok then copied = true break end
+        end
+    end
+    wonderWaterDiagnosticCopyButton.Text = copied and "DIAGNOSTICS COPIED!" or "SELECT TEXT ABOVE TO COPY"
+    if not copied then
+        wonderWaterDiagnosticBox:CaptureFocus()
+        wonderWaterDiagnosticBox.CursorPosition = #wonderWaterDiagnosticBox.Text + 1
+    end
+    task.delay(2, function()
+        if wonderWaterDiagnosticCopyButton and wonderWaterDiagnosticCopyButton.Parent then
+            wonderWaterDiagnosticCopyButton.Text = "COPY WONDER WATER DIAGNOSTICS"
+        end
+    end)
+end)
 wonderWaterTestStatus = hint(
     "WONDER WATER TEST | OFF | Local simulation only; no live submission request is sent.",
     42
@@ -849,7 +895,10 @@ end
 local function updateWonderWaterMonitor(now)
     if not wonderWaterMonitorStatus or not wonderWaterMonitorStatus.Parent then return end
     if not state.switches.wonderWaterMonitor then
+        local offText = "WONDER WATER DIAGNOSTICS\nMonitor: OFF\nMode: READ-ONLY; no plant submission"
         wonderWaterMonitorStatus.Text = "WONDER WATER MONITOR | OFF | READ-ONLY; no plant submission"
+        wonderWaterDiagnosticReport = offText
+        wonderWaterDiagnosticBox.Text = offText
         return
     end
     if now - wonderWaterMonitorLastUpdate < 3 then return end
@@ -859,15 +908,23 @@ local function updateWonderWaterMonitor(now)
     local rewardCount, rewardText = readVisibleWonderWaterCount()
     local inventoryTotal, matchingTools, toolNames = readWonderWaterInventory()
     local progressText = progress
-        and string.format("Tree counter: %d/%d", progress.current, progress.required)
-        or "Tree counter: not visible"
+        and string.format("%d/%d", progress.current, progress.required)
+        or "not visible"
     local rewardStatus = rewardCount and tostring(rewardCount)
-        or (rewardText and "visible; count unreadable" or "not visible")
+        or (rewardText and ("count unreadable (" .. rewardText .. ")") or "not visible")
     local promptStatus = readWonderWaterPrompt()
-
+    local report = string.format(
+        "WONDER WATER DIAGNOSTICS\nTree progress: %s\nInventory tools: %d total | %d name matches\nMatching tool names: %s\nSubmission prompt: %s\nVisible Wonder Water: %s\nMode: READ-ONLY | No request sent",
+        progressText, inventoryTotal, matchingTools, toolNames, promptStatus, rewardStatus
+    )
+    wonderWaterDiagnosticReport = report
+    wonderWaterDiagnosticBox.Text = report
     wonderWaterMonitorStatus.Text = string.format(
-        "WONDER WATER DIAGNOSTICS | %s | Backpack/Character Tools: %d (%d matching) | %s | Prompt: %s | Wonder Water: %s | Tool names: %s | READ-ONLY; use the in-game prompt manually",
-        progressText, inventoryTotal, matchingTools, promptStatus, rewardStatus, toolNames
+        "WONDER WATER | %s | %d/%d matching tools | Prompt: %s",
+        progress and "COUNTER FOUND" or "COUNTER NOT FOUND",
+        matchingTools,
+        inventoryTotal,
+        promptStatus
     )
 end
 
