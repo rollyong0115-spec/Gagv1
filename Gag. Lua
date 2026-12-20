@@ -569,6 +569,8 @@ connect(elfredCopyReportButton.MouseButton1Click, function()
         "========== ELFRED AUTO COLLECT REPORT ==========",
         "Time: " .. os.date("%Y-%m-%d %H:%M:%S"),
         "Collector: " .. (state.switches.elfredChristmasCollect and "ON" or "OFF"),
+        "All-Ripe: " .. (state.switches.allRipe and "ON" or "OFF"),
+        "Selected Plants: " .. (state.switches.selectedPlants and "ON" or "OFF"),
         "Auto Submit: " .. (state.switches.elfredAutoSubmit and "ON" or "OFF"),
         "Inventory: " .. inventoryText,
         "Last collector diagnostic: " .. tostring(state.elfredDiagnostic or "Waiting for first scan"),
@@ -3406,6 +3408,17 @@ task.spawn(function()
             state.inventoryKnown = false
         end
 
+        -- Update Elfred's mode/status before the potentially long All-Ripe
+        -- collection pass. Large farms can make collectAllRipe yield repeatedly,
+        -- which previously left the Elfred report stuck on "Waiting for first scan".
+        if state.switches.elfredChristmasCollect then
+            if state.switches.allRipe then
+                state.elfredDiagnostic = "Delegated to Auto Collect All Ripe Fruits | no duplicate Elfred requests"
+            else
+                collectElfredChristmasCrops(now)
+            end
+        end
+
         if state.switches.allRipe then
             collectAllRipe(now, false)
         elseif state.switches.selectedPlants then
@@ -3443,16 +3456,7 @@ task.spawn(function()
             collectChristmasPlants(now)
         end
 
-        if state.switches.elfredChristmasCollect then
-            if state.switches.allRipe then
-                -- All-Ripe already scans every plant, including all Christmas crops.
-                -- Give it collection priority so Elfred does not send duplicate
-                -- Crops.Collect requests for the same ripe plants.
-                state.elfredDiagnostic = "Elfred collection delegated to Auto Collect All Ripe Fruits | no duplicate requests"
-            else
-                collectElfredChristmasCrops(now)
-            end
-        end
+        -- Elfred collection/status is handled before the main All-Ripe pass.
 
         -- Wonder Water monitor runs independently of the main automation loop.
 
