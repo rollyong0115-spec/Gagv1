@@ -406,6 +406,7 @@ local function hint(text, height)
 end
 
 local wonderWaterMonitorStatus
+local getPlayerGuiTextObjects
 
 local function addToggle(key, title, description, parent)
     local row = make("Frame", {
@@ -1337,7 +1338,7 @@ local playerGuiTextCache = {}
 local playerGuiTextCacheAt = 0
 local PLAYER_GUI_TEXT_CACHE_TTL = 2
 
-local function getPlayerGuiTextObjects(now)
+getPlayerGuiTextObjects = function(now)
     now = now or os.clock()
     if now - playerGuiTextCacheAt >= PLAYER_GUI_TEXT_CACHE_TTL
         or #playerGuiTextCache == 0 then
