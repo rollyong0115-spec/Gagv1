@@ -2137,11 +2137,9 @@ end)
 
 addToggle("selectedPlants", "Auto Collect Selected Plants", "Collects ripe fruit only from selected plants; does not uproot crops")
 
-local ALL_RIPE_SCAN_INTERVAL = 3
+local ALL_RIPE_SCAN_INTERVAL = 1
 local ALL_RIPE_REQUEST_GAP = 0.10
-local ALL_RIPE_FRUIT_RETRY_SECONDS = 8
 local allRipeCollectBusy = false
-local allRipeFruitAttempts = setmetatable({}, {__mode = "k"})
 
 local function collectAllRipe(now, selectedOnly)
     if allRipeCollectBusy then return end
@@ -2173,18 +2171,17 @@ local function collectAllRipe(now, selectedOnly)
 
     task.spawn(function()
         local workerOK, workerError = pcall(function()
-            local serverTime = workspace:GetServerTimeNow()
             local plantCount = #plants:GetChildren()
             local fruitsFolderCount = 0
             local fruitModelCount = 0
             local ripeCount = 0
-            local freshRipeCount = 0
             local plantsWithRipeFruit = 0
             local sent = 0
             local firstFruitShape = nil
 
-            -- Keep the same verified target/payload as the existing Auto Harvest:
-            -- send the plant model in a one-item array when a child fruit is ripe.
+            -- Continuous harvesting mode: on every scan, send each plant that
+            -- currently has at least one ripe fruit. Keep scanning until none
+            -- remain, the toggle is disabled, or backpack safety pauses collection.
             for plantIndex, plant in ipairs(plants:GetChildren()) do
                 local modeEnabled = selectedOnly and state.switches.selectedPlants
                     or (not selectedOnly and state.switches.allRipe)
@@ -2194,7 +2191,10 @@ local function collectAllRipe(now, selectedOnly)
                     local fruits = plant:FindFirstChild("Fruits")
                     if fruits then
                         fruitsFolderCount += 1
-                        local freshCycles = {}
+                        local plantHasRipeFruit = false
+                        -- Refresh server time for each plant so fruit that ripens
+                        -- during a large farm batch is eligible on the next check.
+                        local serverTime = workspace:GetServerTimeNow()
                         for _, fruit in ipairs(fruits:GetChildren()) do
                             if not firstFruitShape then
                                 local attributeNames = {}
@@ -2220,18 +2220,12 @@ local function collectAllRipe(now, selectedOnly)
                                     and weight:IsA("NumberValue")
                                     and weight.Value > 0 then
                                     ripeCount += 1
-                                    local previous = allRipeFruitAttempts[fruit]
-                                    local newGrowthCycle = not previous or previous.growTime ~= growTime
-                                    local retryDue = previous and (now - previous.at) >= ALL_RIPE_FRUIT_RETRY_SECONDS
-                                    if newGrowthCycle or retryDue then
-                                        freshCycles[fruit] = growTime
-                                        freshRipeCount += 1
-                                    end
+                                    plantHasRipeFruit = true
                                 end
                             end
                         end
 
-                        if next(freshCycles) ~= nil then
+                        if plantHasRipeFruit then
                             plantsWithRipeFruit += 1
                             local ok, err = pcall(function()
                                 collectRemote:FireServer({plant})
@@ -2239,13 +2233,6 @@ local function collectAllRipe(now, selectedOnly)
                             if ok then
                                 sent += 1
                                 state.fruitRequests += 1
-                                local attemptedAt = os.clock()
-                                for fruit, growTime in pairs(freshCycles) do
-                                    allRipeFruitAttempts[fruit] = {
-                                        growTime = growTime,
-                                        at = attemptedAt
-                                    }
-                                end
                             else
                                 log("Collect request error for " .. plant.Name .. ": " .. tostring(err))
                             end
@@ -2280,7 +2267,7 @@ local function collectAllRipe(now, selectedOnly)
                 .. " | Fruit folders: " .. fruitsFolderCount
                 .. " | Fruit models: " .. fruitModelCount
                 .. " | Ripe fruits: " .. ripeCount
-                .. " | Fresh this cycle: " .. freshRipeCount
+                .. " | Plants with ripe fruit: " .. plantsWithRipeFruit
                 .. " | Plants sent: " .. sent
                 .. " | " .. (selectedOnly and "selected" or "all ripe"))
             if ripeCount == 0 and firstFruitShape then
