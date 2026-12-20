@@ -2769,12 +2769,17 @@ local function collectElfredChristmasCrops(now)
         return
     end
 
-    -- Cobalt captures show the game passes crop Models that can have Parent=nil.
-    -- Those instances are not discoverable through workspace.Farm, so enumerate
-    -- executor-visible nil instances and match the exact Christmas crop names.
-    local christmasCropNames = {
+    -- Follow the game's CollectController: only tagged, enabled CollectPrompt
+    -- instances on the player's own Plants_Physical tree are valid targets.
+    -- The server payload contains prompt.Parent.Parent, not the prompt itself.
+    local plants = getOwnPlants()
+    if not plants then
+        state.lastLog = "Elfred collector: own farm Plants_Physical not found"
+        return
+    end
+
+    local cropNames = {
         ["Festive Carrot"] = true,
-        ["Festive Festive Carrot"] = true,
         ["Festive Santa's Boot"] = true,
         ["Festive Merry Mistletoe"] = true,
         ["Festive Pinepuff"] = true,
@@ -2791,84 +2796,41 @@ local function collectElfredChristmasCrops(now)
         ["Festive Peppermint Delight"] = true,
     }
 
+    local CollectionService = game:GetService("CollectionService")
     local candidates, seen = {}, {}
-    state.elfredCollectedInstances = state.elfredCollectedInstances or {}
-    local function addCandidate(object)
-        if object and not seen[object] and not state.elfredCollectedInstances[object]
-            and christmasCropNames[tostring(object.Name)] then
-            seen[object] = true
-            candidates[#candidates + 1] = object
-        end
-    end
-
-    -- Primary path: nil-parent instances, matching the user's Cobalt captures.
-    local nilScanOK = false
-    if type(getnilinstances) == "function" then
-        local ok, objects = pcall(getnilinstances)
-        if ok and type(objects) == "table" then
-            nilScanOK = true
-            for _, object in ipairs(objects) do
-                if object and object:IsA("Model") then
-                    addCandidate(object)
-                end
-            end
-        end
-    end
-
-    -- Fallback: visible models on the local player's own plot. Only collect
-    -- exact event crop names, and only when they contain at least one ripe fruit.
-    local plants = getOwnPlants()
-    if plants then
-        local serverTime = workspace:GetServerTimeNow()
-        for _, plant in ipairs(plants:GetChildren()) do
-            if plant:IsA("Model") and christmasCropNames[tostring(plant.Name)] then
-                local fruits = plant:FindFirstChild("Fruits")
-                local ripe = false
-                if fruits then
-                    for _, fruit in ipairs(fruits:GetChildren()) do
-                        if fruit:IsA("Model") then
-                            local growTime = fruit:GetAttribute("DoneGrowTime")
-                            local weight = fruit:FindFirstChild("Weight")
-                            if type(growTime) == "number" and growTime <= serverTime
-                                and weight and weight:IsA("NumberValue") and weight.Value > 0 then
-                                ripe = true
-                                break
-                            end
-                        end
-                    end
-                end
-                if ripe then addCandidate(plant) end
+    for _, prompt in ipairs(CollectionService:GetTagged("CollectPrompt")) do
+        if prompt:IsA("ProximityPrompt")
+            and prompt:IsDescendantOf(plants)
+            and prompt:IsDescendantOf(workspace)
+            and prompt.Enabled
+            and prompt:GetAttribute("Collected") ~= true then
+            local parent = prompt.Parent
+            local crop = parent and parent.Parent
+            if crop and crop:IsA("Model")
+                and cropNames[tostring(crop.Name)]
+                and crop:FindFirstChild("Variant")
+                and not seen[crop] then
+                seen[crop] = true
+                candidates[#candidates + 1] = crop
             end
         end
     end
 
     if #candidates == 0 then
-        state.lastLog = nilScanOK
-            and "Elfred collector: no matching nil-instance Christmas crops found"
-            or "Elfred collector: executor getnilinstances() unavailable; no visible targets"
+        state.lastLog = "Elfred collector: no enabled CollectPrompt on ripe Christmas crops in your farm"
         return
     end
 
-    local sent, failed = 0, 0
-    for _, crop in ipairs(candidates) do
-        if not state.alive or not state.switches.elfredChristmasCollect then break end
-        if not canCollect() then break end
-        local ok, err = pcall(function()
-            collectRemote:FireServer({crop})
-        end)
-        if ok then
-            sent += 1
-            state.fruitRequests += 1
-            state.elfredCollectedInstances[crop] = true
-        else
-            failed += 1
-            log("Elfred crop collect failed for " .. tostring(crop.Name) .. ": " .. tostring(err))
-        end
-        task.wait(0.15)
+    -- Match the controller's payload: one array of crop instances.
+    local ok, err = pcall(function()
+        collectRemote:FireServer(candidates)
+    end)
+    if ok then
+        state.fruitRequests += #candidates
+        state.lastLog = "Elfred collector: sent " .. #candidates .. " valid Christmas crop target(s)"
+    else
+        state.lastLog = "Elfred collector failed: " .. tostring(err)
     end
-
-    state.lastLog = string.format("Elfred collect | %d sent / %d found%s",
-        sent, #candidates, failed > 0 and (" | " .. failed .. " failed") or "")
 end
 
 local function autoSellChristmasPlants(now)
