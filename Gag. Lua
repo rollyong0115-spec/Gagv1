@@ -205,7 +205,7 @@ make("TextLabel", {
     Position = UDim2.fromOffset(16, 26),
     Size = UDim2.new(0, 70, 0, 12),
     BackgroundTransparency = 1,
-    Text = "V1.3",
+    Text = "V1.4",
     TextColor3 = colors.muted,
     Font = Enum.Font.Gotham,
     TextSize = 8,
@@ -312,6 +312,9 @@ local function setPage(pageName)
         page.Visible = name == pageName
     end
     content = pageFrames[pageName]
+    if pageName == "Events" then
+        content.CanvasPosition = Vector2.new(0, 0)
+    end
     searchBox.Text = ""
 end
 
@@ -570,22 +573,9 @@ local cosmeticsShopPanel = shopCategory("COSMETICS", false)
 hint("Cosmetics category added. Automatic purchasing will be enabled after its shop items and purchase request are confirmed by a live capture.", 42).Parent = cosmeticsShopPanel
 
 setPage("Events")
-section("EVENT SHOPS")
-local eventShopPanel = shopCategory("CHRISTMAS", false)
--- Only the Christmas items selected by the user are exposed for auto-buy.
-addToggle("christmasNutcracker", "Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
-addToggle("christmasNorthStar", "Festive North Star", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
-addToggle("jingleSeedPack", "Festive Wrapped Seed Pack", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jingleOrnament", "Ornament Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jingleCrate", "Wrapped Crate", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jingleFirework", "Christmas Firework", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-
 -- Candy Cane Chase research + optional movement feature.
 -- The monitor is read-only; Auto Chase uses normal Humanoid movement and never calls Collect/Claim.
-section("CANDY CANE CHASE | RESEARCH")
+section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
 addToggle("autoCandyCaneChase", "Auto Chase Candy Canes (BETA)", "Walks toward the nearest Candy/Cane-named world target during rain.")
 local candyCaneData = {
@@ -1012,6 +1002,19 @@ end)
 
 updateCandyCaneMonitorStatus()
 updateCandyCaneChaseStatus("OFF")
+
+section("EVENT SHOPS")
+local eventShopPanel = shopCategory("CHRISTMAS", false)
+-- Only the Christmas items selected by the user are exposed for auto-buy.
+addToggle("christmasNutcracker", "Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
+addToggle("christmasNorthStar", "Festive North Star", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
+addToggle("jingleSeedPack", "Festive Wrapped Seed Pack", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleOrnament", "Ornament Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleCrate", "Wrapped Crate", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleFirework", "Christmas Firework", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 
 section("TINSEL THE ELF")
 addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Keeps collecting ripe crops after gift submission; pauses when your backpack is full.")
