@@ -641,7 +641,7 @@ do
 -- The monitor is read-only; Auto Chase uses normal Humanoid movement and never calls Collect/Claim.
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
-addToggle("autoCandyCaneChase", "Auto Collect Candy Canes (BETA)", "Uses the live rain ID and observed Collect indices 1–65 during a rain.")
+addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks across the live CandyCanes model points during a rain; no blind index requests.")
 local candyCaneData = {
     active = false,
     rainId = "Unknown",
@@ -656,15 +656,17 @@ local candyCaneData = {
 local candyCaneStatus = hint("CANDY CANE CHASE | Monitor OFF | Waiting for event data.", 86)
 local candyCaneWorldStatus = hint("WORLD SCAN | Not scanned. Scan during a Candy Cane rain.", 34)
 local candyCaneChaseStatus = hint("AUTO CHASE | OFF | Waiting for you to enable it.", 44)
-local CANDY_CANE_CAPTURED_MAX_INDEX = 65
-local CANDY_CANE_REQUEST_GAP = 0.8
 local candyCaneRuntime = {
-    collectionGeneration = 0,
+    movementGeneration = 0,
     collecting = false,
     collectionRainId = nil,
-    completedRainId = nil,
-    sentIndices = {},
-    requestsSent = 0,
+    visitedTargets = {},
+    targetsReached = 0,
+    targetsSkipped = 0,
+    targetsTotal = 0,
+    currentTarget = "None",
+    activeHumanoid = nil,
+    activeRoot = nil,
     lastProgress = nil,
     acceptedProgress = 0,
     lastProgressAt = os.clock(),
@@ -676,13 +678,14 @@ updateCandyCaneChaseStatus = function(message)
     if message then candyCaneRuntime.diagnostic = tostring(message) end
     local enabled = state.switches.autoCandyCaneChase == true
     local rain = candyCaneData.active and "RAIN ACTIVE" or "WAITING FOR RAIN"
-    local mode = candyCaneRuntime.collecting and "COLLECTING" or "IDLE"
-    candyCaneChaseStatus.Text = "AUTO COLLECT | " .. (enabled and "ON" or "OFF")
+    local mode = candyCaneRuntime.collecting and "WALKING" or "IDLE"
+    candyCaneChaseStatus.Text = "AUTO WALK | " .. (enabled and "ON" or "OFF")
         .. " | " .. rain .. " | " .. mode
         .. "\nRain ID: " .. tostring(candyCaneData.rainId)
-        .. " | Requests: " .. tostring(candyCaneRuntime.requestsSent)
-        .. "/" .. tostring(CANDY_CANE_CAPTURED_MAX_INDEX)
-        .. " | Server progress: " .. tostring(candyCaneData.rainCollected)
+        .. " | Targets reached: " .. tostring(candyCaneRuntime.targetsReached)
+        .. "/" .. tostring(candyCaneRuntime.targetsTotal)
+        .. " | Skipped: " .. tostring(candyCaneRuntime.targetsSkipped)
+        .. "\nTarget: " .. tostring(candyCaneRuntime.currentTarget)
         .. "\n" .. tostring(candyCaneRuntime.diagnostic)
 end
 
@@ -695,8 +698,9 @@ updateCandyCaneMonitorStatus = function()
         .. "\nCandy Canes: " .. tostring(candyCaneData.candyCanes)
         .. " | Rain Collected: " .. tostring(candyCaneData.rainCollected)
         .. " | Rewards Claimed: " .. tostring(candyCaneData.rewardsClaimed)
-        .. "\nCollect requests: " .. tostring(candyCaneRuntime.requestsSent)
-        .. "/" .. tostring(CANDY_CANE_CAPTURED_MAX_INDEX)
+        .. "\nWalk targets: " .. tostring(candyCaneRuntime.targetsReached)
+        .. "/" .. tostring(candyCaneRuntime.targetsTotal)
+        .. " | Skipped: " .. tostring(candyCaneRuntime.targetsSkipped)
         .. " | Claim: " .. tostring(candyCaneRuntime.claimStatus)
         .. "\nLast effect: " .. tostring(candyCaneData.lastEffect)
         .. " | Notice: " .. tostring(candyCaneData.lastNotification)
@@ -850,7 +854,11 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "Candy Canes: " .. tostring(candyCaneData.candyCanes),
         "Rain Collected: " .. tostring(candyCaneData.rainCollected),
         "Rewards Claimed: " .. tostring(candyCaneData.rewardsClaimed),
-        "Collect requests sent: " .. tostring(candyCaneRuntime.requestsSent),
+        "Movement targets reached: " .. tostring(candyCaneRuntime.targetsReached)
+            .. "/" .. tostring(candyCaneRuntime.targetsTotal),
+        "Movement targets skipped: " .. tostring(candyCaneRuntime.targetsSkipped),
+        "Current movement target: " .. tostring(candyCaneRuntime.currentTarget),
+        "Movement status: " .. tostring(candyCaneRuntime.diagnostic),
         "Claim status: " .. tostring(candyCaneRuntime.claimStatus),
         "Last Effect: " .. tostring(candyCaneData.lastEffect),
         "Last Notification: " .. tostring(candyCaneData.lastNotification),
@@ -872,13 +880,135 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
     if not copied then print(report) end
 end)
 
--- Invalidate an active index-collection worker when the toggle is disabled
--- or the rain ends. This stops additional requests between paced iterations.
+-- Stop the active walking worker when the toggle is disabled or the rain ends.
 state.candyCaneStop = function()
-    candyCaneRuntime.collectionGeneration += 1
+    candyCaneRuntime.movementGeneration += 1
     candyCaneRuntime.collecting = false
-    -- Keep the current rain ID and sent-index set so toggling OFF/ON resumes
-    -- without resending indices already attempted in this same rain.
+    if candyCaneRuntime.activeHumanoid and candyCaneRuntime.activeRoot then
+        pcall(function()
+            candyCaneRuntime.activeHumanoid:MoveTo(candyCaneRuntime.activeRoot.Position)
+        end)
+    end
+    candyCaneRuntime.activeHumanoid = nil
+    candyCaneRuntime.activeRoot = nil
+    candyCaneRuntime.currentTarget = "Stopped"
+end
+
+local function getCandyCaneMovementTargets(canesContainer, chaseModel, character, humanoid, root)
+    local targets = {}
+    local seen = {}
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {chaseModel, character}
+
+    for _, object in ipairs(canesContainer:GetDescendants()) do
+        if object:IsA("BasePart") and object.Transparency < 1 then
+            local partPosition = object.Position
+            local rayOrigin = Vector3.new(
+                partPosition.X,
+                math.max(partPosition.Y + 18, root.Position.Y + 18),
+                partPosition.Z
+            )
+            local ground = workspace:Raycast(rayOrigin, Vector3.new(0, -140, 0), params)
+            local groundY = ground and ground.Position.Y or (partPosition.Y - object.Size.Y * 0.5)
+            local targetPosition = Vector3.new(
+                partPosition.X,
+                groundY + humanoid.HipHeight + root.Size.Y * 0.5,
+                partPosition.Z
+            )
+            local key = tostring(math.floor(targetPosition.X / 2 + 0.5))
+                .. ":" .. tostring(math.floor(targetPosition.Z / 2 + 0.5))
+            if not seen[key] then
+                seen[key] = true
+                targets[#targets + 1] = {
+                    key = key,
+                    position = targetPosition,
+                    name = object.Name,
+                }
+            end
+        end
+    end
+    return targets
+end
+
+local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation)
+    local path
+    local pathOK = pcall(function()
+        path = game:GetService("PathfindingService"):CreatePath({
+            AgentRadius = 2,
+            AgentHeight = 5,
+            AgentCanJump = true,
+            AgentCanClimb = true,
+            WaypointSpacing = 4,
+        })
+        path:ComputeAsync(root.Position, targetPosition)
+    end)
+
+    local waypoints = nil
+    if pathOK and path and path.Status == Enum.PathStatus.Success then
+        waypoints = path:GetWaypoints()
+    end
+
+    local destinations = {}
+    if waypoints and #waypoints > 1 then
+        for i = 2, #waypoints do
+            destinations[#destinations + 1] = waypoints[i].Position
+        end
+    else
+        destinations[1] = targetPosition
+    end
+
+    for _, destination in ipairs(destinations) do
+        if generation ~= candyCaneRuntime.movementGeneration
+            or not state.alive
+            or not state.switches.autoCandyCaneChase
+            or not candyCaneData.active
+            or not root.Parent
+            or not humanoid.Parent then
+            return false, "Movement cancelled"
+        end
+
+        if waypoints then
+            local waypoint = nil
+            for _, candidate in ipairs(waypoints) do
+                if (candidate.Position - destination).Magnitude < 0.1 then
+                    waypoint = candidate
+                    break
+                end
+            end
+            if waypoint and waypoint.Action == Enum.PathWaypointAction.Jump then
+                humanoid.Jump = true
+            end
+        end
+
+        humanoid:MoveTo(destination)
+        local deadline = os.clock() + math.clamp(
+            (root.Position - destination).Magnitude / 10 + 3,
+            4,
+            12
+        )
+        local reached = false
+        while os.clock() < deadline do
+            if generation ~= candyCaneRuntime.movementGeneration
+                or not state.alive
+                or not state.switches.autoCandyCaneChase
+                or not candyCaneData.active
+                or not root.Parent
+                or not humanoid.Parent then
+                return false, "Movement cancelled"
+            end
+            if (root.Position - destination).Magnitude <= 4 then
+                reached = true
+                break
+            end
+            task.wait(0.15)
+        end
+        if not reached then
+            return false, "Path waypoint timeout"
+        end
+    end
+
+    return (root.Position - targetPosition).Magnitude <= 6, "Reached"
 end
 
 local function startCandyCaneCollector()
@@ -893,79 +1023,113 @@ local function startCandyCaneCollector()
         updateCandyCaneChaseStatus("Rain is active, but its live RainId has not arrived yet.")
         return
     end
-    if candyCaneRuntime.completedRainId == rainId then
-        updateCandyCaneChaseStatus("Captured index sequence already attempted for this rain.")
-        return
-    end
     if candyCaneRuntime.collecting and candyCaneRuntime.collectionRainId == rainId then
         return
     end
 
-    local collectRemote = findRemote("Events/Christmas2026Event/CandyCaneChase/Collect")
-    if not collectRemote or not collectRemote:IsA("RemoteEvent") then
-        updateCandyCaneChaseStatus("CandyCaneChase.Collect RemoteEvent not found.")
+    local player = game:GetService("Players").LocalPlayer
+    local character = player and player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not character or not humanoid or not root or humanoid.Health <= 0 then
+        updateCandyCaneChaseStatus("Waiting for a live character/HumanoidRootPart.")
         return
     end
 
-    candyCaneRuntime.collectionGeneration += 1
-    local generation = candyCaneRuntime.collectionGeneration
-    candyCaneRuntime.collecting = true
-    if candyCaneRuntime.collectionRainId ~= rainId then
-        candyCaneRuntime.collectionRainId = rainId
-        candyCaneRuntime.sentIndices = {}
-        candyCaneRuntime.requestsSent = 0
-        candyCaneRuntime.acceptedProgress = 0
+    local chaseModel = workspace:FindFirstChild("CandyCaneChaseModel", true)
+    local canesContainer = chaseModel and chaseModel:FindFirstChild("CandyCanes", true)
+    if not canesContainer then
+        updateCandyCaneChaseStatus("CandyCaneChaseModel/CandyCanes not found in Workspace.")
+        return
     end
-    candyCaneRuntime.lastProgress = tonumber(candyCaneData.rainCollected)
-    candyCaneRuntime.lastProgressAt = os.clock()
-    candyCaneRuntime.diagnostic = "Starting/resuming captured index sequence for current rain."
+
+    candyCaneRuntime.movementGeneration += 1
+    local generation = candyCaneRuntime.movementGeneration
+    candyCaneRuntime.collecting = true
+    candyCaneRuntime.collectionRainId = rainId
+    candyCaneRuntime.activeHumanoid = humanoid
+    candyCaneRuntime.activeRoot = root
+    candyCaneRuntime.targetsReached = 0
+    candyCaneRuntime.targetsSkipped = 0
+    candyCaneRuntime.targetsTotal = 0
+    candyCaneRuntime.visitedTargets = {}
+    candyCaneRuntime.currentTarget = "Scanning CandyCanes model"
+    candyCaneRuntime.diagnostic = "Starting character walking route for current rain."
     updateCandyCaneChaseStatus()
 
     task.spawn(function()
-        local failed = 0
-        for index = 1, CANDY_CANE_CAPTURED_MAX_INDEX do
-            if generation ~= candyCaneRuntime.collectionGeneration
-                or not state.alive
-                or not gui.Parent
-                or not state.switches.autoCandyCaneChase
-                or not candyCaneData.active
-                or tostring(candyCaneData.rainId) ~= rainId then
-                break
-            end
+        while generation == candyCaneRuntime.movementGeneration
+            and state.alive
+            and gui.Parent
+            and state.switches.autoCandyCaneChase
+            and candyCaneData.active
+            and tostring(candyCaneData.rainId) == rainId
+            and character.Parent
+            and humanoid.Health > 0 do
 
-            if not candyCaneRuntime.sentIndices[index] then
-                local ok, err = pcall(function()
-                    collectRemote:FireServer(rainId, index)
-                end)
-                if ok then
-                    candyCaneRuntime.sentIndices[index] = true
-                    candyCaneRuntime.requestsSent += 1
-                    candyCaneRuntime.diagnostic = "Sent index " .. index .. "/" .. CANDY_CANE_CAPTURED_MAX_INDEX
-                else
-                    failed += 1
-                    candyCaneRuntime.diagnostic = "Index " .. index .. " failed locally: " .. tostring(err)
-                end
+            local latestChaseModel = workspace:FindFirstChild("CandyCaneChaseModel", true)
+            local latestContainer = latestChaseModel
+                and latestChaseModel:FindFirstChild("CandyCanes", true)
+            if not latestContainer then
+                candyCaneRuntime.diagnostic = "CandyCanes model disappeared; waiting for it to return."
                 updateCandyCaneChaseStatus()
-                task.wait(CANDY_CANE_REQUEST_GAP)
+                task.wait(1)
+            else
+                local targets = getCandyCaneMovementTargets(
+                    latestContainer, latestChaseModel, character, humanoid, root
+                )
+                candyCaneRuntime.targetsTotal = #targets
+
+                local nextTarget = nil
+                local nextDistance = math.huge
+                for _, target in ipairs(targets) do
+                    if not candyCaneRuntime.visitedTargets[target.key] then
+                        local distance = (root.Position - target.position).Magnitude
+                        if distance < nextDistance then
+                            nextDistance = distance
+                            nextTarget = target
+                        end
+                    end
+                end
+
+                if nextTarget then
+                    candyCaneRuntime.currentTarget = nextTarget.name
+                        .. " @ " .. nextTarget.key
+                    candyCaneRuntime.diagnostic = "Walking to cane model point."
+                    updateCandyCaneChaseStatus()
+                    local reached, reason = moveCandyCaneCharacter(
+                        humanoid, root, nextTarget.position, generation
+                    )
+                    if generation ~= candyCaneRuntime.movementGeneration then
+                        break
+                    end
+                    candyCaneRuntime.visitedTargets[nextTarget.key] = true
+                    if reached then
+                        candyCaneRuntime.targetsReached += 1
+                        candyCaneRuntime.diagnostic = "Reached " .. nextTarget.name
+                    else
+                        candyCaneRuntime.targetsSkipped += 1
+                        candyCaneRuntime.diagnostic = "Skipped " .. nextTarget.name
+                            .. " | " .. tostring(reason)
+                    end
+                    updateCandyCaneChaseStatus()
+                else
+                    candyCaneRuntime.currentTarget = "Scanning for new cane points"
+                    candyCaneRuntime.diagnostic = "Visited all current points; checking for newly spawned canes."
+                    updateCandyCaneChaseStatus()
+                    task.wait(2)
+                end
             end
         end
 
-        if generation == candyCaneRuntime.collectionGeneration then
+        if generation == candyCaneRuntime.movementGeneration then
             candyCaneRuntime.collecting = false
-            local remaining = 0
-            for index = 1, CANDY_CANE_CAPTURED_MAX_INDEX do
-                if not candyCaneRuntime.sentIndices[index] then
-                    remaining += 1
-                end
-            end
-            if remaining == 0 then
-                candyCaneRuntime.completedRainId = rainId
-            end
-            candyCaneRuntime.diagnostic = "Sequence ended | requests sent: "
-                .. candyCaneRuntime.requestsSent .. "/" .. CANDY_CANE_CAPTURED_MAX_INDEX
-                .. " | remaining: " .. remaining
-                .. " | server progress: " .. tostring(candyCaneData.rainCollected)
-                .. " | local errors: " .. failed
+            candyCaneRuntime.activeHumanoid = nil
+            candyCaneRuntime.activeRoot = nil
+            candyCaneRuntime.currentTarget = "Route stopped"
+            candyCaneRuntime.diagnostic = "Walking stopped | reached "
+                .. tostring(candyCaneRuntime.targetsReached)
+                .. " | skipped " .. tostring(candyCaneRuntime.targetsSkipped)
             updateCandyCaneChaseStatus()
         end
     end)
@@ -1024,9 +1188,9 @@ if candyCaneEffect and candyCaneEffect:IsA("RemoteEvent") then
                     candyCaneRuntime.collectionGeneration += 1
                     candyCaneRuntime.collecting = false
                     candyCaneRuntime.collectionRainId = newRainId
-                    candyCaneRuntime.completedRainId = nil
-                    candyCaneRuntime.sentIndices = {}
-                    candyCaneRuntime.requestsSent = 0
+                    candyCaneRuntime.visitedTargets = {}
+                    candyCaneRuntime.targetsReached = 0
+                    candyCaneRuntime.targetsSkipped = 0
                     candyCaneRuntime.acceptedProgress = 0
                 end
                 candyCaneData.rainId = newRainId
@@ -1087,9 +1251,9 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
                     candyCaneRuntime.collectionGeneration += 1
                     candyCaneRuntime.collecting = false
                     candyCaneRuntime.collectionRainId = liveRainId
-                    candyCaneRuntime.completedRainId = nil
-                    candyCaneRuntime.sentIndices = {}
-                    candyCaneRuntime.requestsSent = 0
+                    candyCaneRuntime.visitedTargets = {}
+                    candyCaneRuntime.targetsReached = 0
+                    candyCaneRuntime.targetsSkipped = 0
                     candyCaneRuntime.acceptedProgress = 0
                     candyCaneRuntime.claimStatus = "Not claimed"
                 end
@@ -1144,8 +1308,9 @@ if candyCaneNotification and candyCaneNotification:IsA("RemoteEvent") then
     end)
 end
 
--- Index-based collection is driven by the captured Collect remote and the live
--- RainStarted/DataStream values. World scan remains read-only diagnostics only.
+-- Character walking uses the live CandyCaneChaseModel/CandyCanes parts. The
+-- captured Collect remote is deliberately not fired blindly; game touch logic
+-- and DataStream are used to observe actual collection progress.
 
 updateCandyCaneMonitorStatus()
 updateCandyCaneChaseStatus("OFF")
