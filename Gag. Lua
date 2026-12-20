@@ -552,10 +552,12 @@ local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 -- WONDER WATER STATUS: read-only detection for the separate Christmas tree submission event.
 -- The event remote is identified for diagnostics only; this monitor never invokes it.
 wonderWaterMonitorStatus = hint(
-    "WONDER WATER MONITOR | READ-ONLY | This feature does not submit plants. Submit manually at Lumberjack Larry.",
+    "ELFRED TREE MONITOR | READ-ONLY | Monitor progress and rewards.",
     42
 )
-addToggle("wonderWaterMonitor", "Wonder Water Monitor (READ-ONLY)", "Tracks Christmas Plants progress and visible Wonder Water rewards. Does NOT submit plants.")
+addToggle("wonderWaterMonitor", "Elfred Tree Monitor", "Tracks Christmas Tree progress and Wonder Water rewards.")
+local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | No requests sent.", 38)
+addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits all eligible crops every 15 seconds; verify progress in-game.")
 local wonderWaterDiagnosticBox = make("TextBox", {
     Size = UDim2.new(1, -5, 0, 112),
     BackgroundColor3 = colors.tile,
@@ -667,6 +669,46 @@ connect(wonderWaterCopyButton.MouseButton1Click, function()
 end)
 
 local wonderWaterMonitorLastUpdate = 0
+local ELfred_SUBMIT_COOLDOWN = 15
+local elfredLastSubmitAt = -ELfred_SUBMIT_COOLDOWN
+local elfredSubmitAttempts = 0
+local elfredLastBefore = nil
+local elfredLastAfter = nil
+local elfredLastResult = "No request sent"
+local elfredLastSubmitAtText = "Never"
+
+local function updateElfredReport()
+    local progress = readWonderWaterProgress()
+    local progressText = progress and string.format("%d/%d", progress.current, progress.required) or "unreadable"
+    local report = tostring(wonderWaterDiagnosticReport or "WONDER WATER DIAGNOSTICS")
+    report = report:gsub("\\nELFRED AUTO SUBMIT:[^\\n]*", "")
+    report ..= string.format(
+        "\\nELFRED AUTO SUBMIT: %s\\nSubmit attempts: %d\\nLast before: %s\\nCurrent progress: %s\\nLast result: %s\\nLast attempt: %s",
+        state.switches.elfredAutoSubmit and "ON" or "OFF",
+        elfredSubmitAttempts,
+        elfredLastBefore or "n/a",
+        progressText,
+        elfredLastResult,
+        elfredLastAtText
+    )
+    wonderWaterDiagnosticReport = report
+    if wonderWaterDiagnosticBox and wonderWaterDiagnosticBox.Parent then
+        wonderWaterDiagnosticBox.Text = report
+    end
+    if wonderWaterTestCopyBox and wonderWaterTestCopyBox.Parent then
+        wonderWaterTestCopyBox.Text = report
+    end
+    if elfredAutoStatus and elfredAutoStatus.Parent then
+        local remaining = math.max(0, math.ceil(ELfred_SUBMIT_COOLDOWN - (os.clock() - elfredLastSubmitAt)))
+        elfredAutoStatus.Text = string.format(
+            "ELFRED AUTO SUBMIT | %s | Attempts: %d | Next check: %ds | %s",
+            state.switches.elfredAutoSubmit and "ON" or "OFF",
+            elfredSubmitAttempts,
+            remaining,
+            elfredLastResult
+        )
+    end
+end
 
 local function isWonderWaterTextObject(object)
     return object and (
@@ -972,6 +1014,53 @@ local function updateWonderWaterMonitor(now)
         promptStatus
     )
 end
+
+-- Elfred submission worker. Uses only the confirmed ChristmasTree_SubmitAll
+-- RemoteEvent, sends no arguments, and spaces requests by 15 seconds.
+-- Each attempt is recorded and the visible progress is sampled for the report.
+task.spawn(function()
+    while state.alive and gui.Parent do
+        if state.switches.elfredAutoSubmit then
+            local now = os.clock()
+            if now - elfredLastSubmitAt >= ELfred_SUBMIT_COOLDOWN then
+                local submitAll = findRemote("Events/Christmas2026Event/ChristmasTree_SubmitAll")
+                if submitAll and submitAll:IsA("RemoteEvent") then
+                    local before = readWonderWaterProgress()
+                    elfredLastBefore = before and string.format("%d/%d", before.current, before.required) or "unreadable"
+                    elfredLastSubmitAt = now
+                    elfredSubmitAttempts += 1
+                    local ok, err = pcall(function()
+                        submitAll:FireServer()
+                    end)
+                    if ok then
+                        elfredLastResult = "Request fired; awaiting visible progress change"
+                        task.wait(2)
+                        local after = readWonderWaterProgress()
+                        elfredLastAfter = after and string.format("%d/%d", after.current, after.required) or "unreadable"
+                        if before and after and after.required == before.required and after.current > before.current then
+                            elfredLastResult = string.format("Progress increased by %d (%s -> %s)", after.current - before.current, elfredLastBefore, elfredLastAfter)
+                        elseif after then
+                            elfredLastResult = "Request fired; no progress increase observed (" .. elfredLastAfter .. ")"
+                        else
+                            elfredLastResult = "Request fired; progress unreadable"
+                        end
+                        elfredLastAtText = os.date("%H:%M:%S")
+                        log("Elfred SubmitAll: " .. elfredLastResult)
+                    else
+                        elfredLastResult = "Local FireServer error: " .. tostring(err)
+                        elfredLastAtText = os.date("%H:%M:%S")
+                        log("Elfred SubmitAll failed locally.")
+                    end
+                    updateElfredReport()
+                else
+                    elfredLastResult = "ChristmasTree_SubmitAll RemoteEvent not found"
+                    updateElfredReport()
+                end
+            end
+        end
+        task.wait(1)
+    end
+end)
 
 -- Run the read-only monitor independently so a slow collector/shop loop cannot
 -- leave the status label stuck at its initial OFF text after the toggle is enabled.
