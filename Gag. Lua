@@ -642,11 +642,7 @@ local wonderWaterCopyButton = button(
     UDim2.new(1, 0, 1, 0),
     colors.tile
 )
-connect(wonderWaterTestStatus:GetPropertyChangedSignal("Text"), function()
-    if wonderWaterTestCopyBox and wonderWaterTestCopyBox.Parent then
-        wonderWaterTestCopyBox.Text = wonderWaterTestStatus.Text
-    end
-end)
+-- The copy box is reserved for the full diagnostic report; test status is included in that report.
 connect(wonderWaterCopyButton.MouseButton1Click, function()
     local report = tostring(wonderWaterDiagnosticReport or "WONDER WATER DIAGNOSTICS | Enable monitor first")
     local copied = false
