@@ -659,6 +659,8 @@ local candyCaneData = {
     spawnEnded = false,
     cleanupDeadline = nil,
     cleanupClosedRainId = nil,
+    pendingCleanupReason = nil,
+    pendingCleanupAt = nil,
     cleanupGeneration = 0,
     rainId = "Unknown",
     candyCanes = "Unknown",
@@ -1224,7 +1226,7 @@ task.spawn(function()
 end)
 
 
-local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character, root)
+local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character, humanoid, root)
     local targets = {}
     local seen = {}
 
@@ -1258,7 +1260,7 @@ local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character
         local groundY = groundHit and groundHit.Position.Y or position.Y
         local targetPosition = Vector3.new(
             position.X,
-            groundY + 0.35 + (root.Size.Y * 0.5),
+            groundY + 0.35 + humanoid.HipHeight + (root.Size.Y * 0.5),
             position.Z
         )
 
@@ -1386,7 +1388,7 @@ local function startCandyCaneTeleportCollector()
             local latestContainer = latestChaseModel
                 and latestChaseModel:FindFirstChild("CandyCanes", true)
             local targets, sourceLabel = getCandyCaneTeleportTargets(
-                latestContainer, latestChaseModel, character, root
+                latestContainer, latestChaseModel, character, humanoid, root
             )
             candyCaneRuntime.teleportTargetsTotal = #targets
 
@@ -1428,7 +1430,7 @@ local function startCandyCaneTeleportCollector()
                     candyCaneRuntime.teleportDiagnostic = "Teleport failed locally: "
                         .. tostring(teleportError)
                 else
-                    local deadline = os.clock() + 1.25
+                    local deadline = os.clock() + 2.0
                     local after = before
                     while os.clock() < deadline do
                         if generation ~= candyCaneRuntime.teleportGeneration
@@ -1515,6 +1517,8 @@ end)
 local function beginCandyCaneCleanupWindow(reason)
     local rainId = tostring(candyCaneData.rainId or "Unknown")
     if rainId == "" or rainId == "Unknown" then
+        candyCaneData.pendingCleanupReason = tostring(reason or "Rain stopped spawning")
+        candyCaneData.pendingCleanupAt = os.clock()
         candyCaneData.active = false
         updateCandyCaneMonitorStatus()
         updateCandyCaneChaseStatus("Rain stopped; waiting for the live RainId before cleanup.")
@@ -1628,6 +1632,8 @@ if candyCaneEffect and candyCaneEffect:IsA("RemoteEvent") then
             candyCaneData.spawnEnded = false
             candyCaneData.cleanupDeadline = nil
             candyCaneData.cleanupClosedRainId = nil
+            candyCaneData.pendingCleanupReason = nil
+            candyCaneData.pendingCleanupAt = nil
             candyCaneRuntime.cleanupGeneration += 1
             if type(details) == "table" and details.Id ~= nil then
                 local newRainId = tostring(details.Id)
@@ -1711,6 +1717,15 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
                 if candyCaneData.cleanupClosedRainId ~= liveRainId then
                     candyCaneData.active = true
                 end
+                if candyCaneData.pendingCleanupReason then
+                    local pendingAge = os.clock() - (candyCaneData.pendingCleanupAt or 0)
+                    local pendingReason = candyCaneData.pendingCleanupReason
+                    candyCaneData.pendingCleanupReason = nil
+                    candyCaneData.pendingCleanupAt = nil
+                    if pendingAge <= 20 then
+                        beginCandyCaneCleanupWindow(pendingReason)
+                    end
+                end
                 if candyCaneRuntime.collectionRainId ~= liveRainId then
                     candyCaneRuntime.collectionGeneration += 1
                     candyCaneRuntime.collecting = false
@@ -1772,6 +1787,8 @@ if candyCaneNotification and candyCaneNotification:IsA("RemoteEvent") then
             candyCaneData.spawnEnded = false
             candyCaneData.cleanupDeadline = nil
             candyCaneData.cleanupClosedRainId = nil
+            candyCaneData.pendingCleanupReason = nil
+            candyCaneData.pendingCleanupAt = nil
             candyCaneRuntime.cleanupGeneration += 1
             if type(state.candyCaneStart) == "function" then pcall(state.candyCaneStart) end
             if type(state.candyCaneTeleportStart) == "function" then pcall(state.candyCaneTeleportStart) end
