@@ -446,7 +446,10 @@ local function addToggle(key, title, description, parent)
         toggleButton.Text = state.switches[key] and "ON" or "OFF"
         toggleButton.BackgroundColor3 = state.switches[key] and colors.accent or colors.tile
 
-        if key == "wonderWaterMonitor" and wonderWaterMonitorStatus then
+        if key == "elfredAutoSubmit" then
+            elfredLastResult = state.switches[key] and "Enabled; waiting for next attempt" or "Disabled"
+            updateElfredReport()
+        elseif key == "wonderWaterMonitor" and wonderWaterMonitorStatus then
             wonderWaterMonitorStatus.Text = state.switches[key]
                 and "WONDER WATER MONITOR | ON | READ-ONLY | Checking event UI..."
                 or "WONDER WATER MONITOR | OFF | READ-ONLY"
@@ -549,124 +552,10 @@ addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 
 -- Christmas plant selling is intentionally manual to protect Tinsel gift crops.
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 
--- WONDER WATER STATUS: read-only detection for the separate Christmas tree submission event.
--- The event remote is identified for diagnostics only; this monitor never invokes it.
-wonderWaterMonitorStatus = hint(
-    "ELFRED TREE MONITOR | READ-ONLY | Monitor progress and rewards.",
-    42
-)
-addToggle("wonderWaterMonitor", "Elfred Tree Monitor", "Tracks Christmas Tree progress and Wonder Water rewards.")
-local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | No requests sent.", 38)
-addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits all eligible crops every 15 seconds; verify progress in-game.")
-local wonderWaterDiagnosticBox = make("TextBox", {
-    Size = UDim2.new(1, -5, 0, 112),
-    BackgroundColor3 = colors.tile,
-    BorderSizePixel = 0,
-    Text = "WONDER WATER DIAGNOSTICS | OFF",
-    PlaceholderText = "Enable Wonder Water Monitor to collect read-only diagnostics.",
-    PlaceholderColor3 = colors.muted,
-    TextColor3 = colors.text,
-    Font = Enum.Font.Code,
-    TextSize = 9,
-    TextWrapped = true,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Top,
-    ClearTextOnFocus = false,
-    MultiLine = true,
-    TextEditable = false,
-}, content)
-round(wonderWaterDiagnosticBox, 8)
-local wonderWaterDiagnosticCopyButton = button(
-    content,
-    "COPY WONDER WATER DIAGNOSTICS",
-    UDim2.fromOffset(0, 0),
-    UDim2.new(1, -5, 0, 30),
-    colors.tile
-)
-local wonderWaterDiagnosticReport = "WONDER WATER DIAGNOSTICS | OFF"
-connect(wonderWaterDiagnosticCopyButton.MouseButton1Click, function()
-    local copied = false
-    for _, name in ipairs({"setclipboard", "toclipboard"}) do
-        local fn = env[name]
-        if type(fn) == "function" then
-            local ok = pcall(fn, wonderWaterDiagnosticReport)
-            if ok then copied = true break end
-        end
-    end
-    wonderWaterDiagnosticCopyButton.Text = copied and "DIAGNOSTICS COPIED!" or "SELECT TEXT ABOVE TO COPY"
-    if not copied then
-        wonderWaterDiagnosticBox:CaptureFocus()
-        wonderWaterDiagnosticBox.CursorPosition = #wonderWaterDiagnosticBox.Text + 1
-    end
-    task.delay(2, function()
-        if wonderWaterDiagnosticCopyButton and wonderWaterDiagnosticCopyButton.Parent then
-            wonderWaterDiagnosticCopyButton.Text = "COPY WONDER WATER DIAGNOSTICS"
-        end
-    end)
-end)
-wonderWaterTestStatus = hint(
-    "WONDER WATER TEST | OFF | Local simulation only; no live submission request is sent.",
-    42
-)
-addToggle(
-    "wonderWaterTest",
-    "Wonder Water Test Mode (SIMULATION)",
-    "Tests progress-change detection, 1-second pacing, and duplicate protection locally. Sends no game request."
-)
-
-local wonderWaterTestCopyBox = make("TextBox", {
-    Size = UDim2.new(1, -5, 0, 58),
-    BackgroundColor3 = colors.tile,
-    BorderSizePixel = 0,
-    Text = wonderWaterTestStatus.Text,
-    PlaceholderText = "Wonder Water test status will appear here...",
-    PlaceholderColor3 = colors.muted,
-    TextColor3 = colors.text,
-    Font = Enum.Font.Code,
-    TextSize = 9,
-    TextWrapped = true,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Top,
-    ClearTextOnFocus = false,
-    MultiLine = true,
-    TextEditable = false,
-}, content)
-round(wonderWaterTestCopyBox, 8)
-
-local wonderWaterCopyRow = make("Frame", {
-    Size = UDim2.new(1, -5, 0, 30),
-    BackgroundTransparency = 1,
-}, content)
-local wonderWaterCopyButton = button(
-    wonderWaterCopyRow,
-    "COPY FULL WONDER WATER REPORT",
-    UDim2.fromOffset(0, 0),
-    UDim2.new(1, 0, 1, 0),
-    colors.tile
-)
--- The copy box is reserved for the full diagnostic report; test status is included in that report.
-connect(wonderWaterCopyButton.MouseButton1Click, function()
-    local report = tostring(wonderWaterDiagnosticReport or "WONDER WATER DIAGNOSTICS | Enable monitor first")
-    local copied = false
-    for _, name in ipairs({"setclipboard", "toclipboard"}) do
-        local fn = env[name]
-        if type(fn) == "function" then
-            local ok = pcall(fn, report)
-            if ok then copied = true break end
-        end
-    end
-    wonderWaterCopyButton.Text = copied and "COPIED!" or "SELECT TEXT ABOVE TO COPY"
-    if not copied then
-        wonderWaterTestCopyBox.Text = report
-        wonderWaterTestCopyBox:CaptureFocus()
-        wonderWaterTestCopyBox.CursorPosition = #wonderWaterTestCopyBox.Text + 1
-    end
-    task.delay(2, function()
-        if wonderWaterCopyButton and wonderWaterCopyButton.Parent then
-            wonderWaterCopyButton.Text = "COPY WONDER WATER STATUS"
-        end
-    end)
-end)
+-- ELFR﻿ED: keep this section intentionally minimal.
+section("ELFRED")
+local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | Waiting", 26)
+addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Automatically submits eligible Christmas Tree crops every 15 seconds.")
 
 local wonderWaterMonitorLastUpdate = 0
 local readWonderWaterProgress
@@ -680,29 +569,15 @@ local elfredLastSubmitAtText = "Never"
 
 local function updateElfredReport()
     local progress = readWonderWaterProgress()
-    local progressText = progress and string.format("%d/%d", progress.current, progress.required) or "unreadable"
-    local report = tostring(wonderWaterDiagnosticReport or "WONDER WATER DIAGNOSTICS")
-    report = report:gsub("\\nELFRED AUTO SUBMIT:[^\\n]*", "")
-    report ..= string.format(
-        "\\nELFRED AUTO SUBMIT: %s\\nSubmit attempts: %d\\nLast before: %s\\nCurrent progress: %s\\nLast result: %s\\nLast attempt: %s",
-        state.switches.elfredAutoSubmit and "ON" or "OFF",
-        elfredSubmitAttempts,
-        elfredLastBefore or "n/a",
-        progressText,
-        elfredLastResult,
-        elfredLastAtText
-    )
-    wonderWaterDiagnosticReport = report
-    if wonderWaterDiagnosticBox and wonderWaterDiagnosticBox.Parent then
-        wonderWaterDiagnosticBox.Text = report
-    end
-    if wonderWaterTestCopyBox and wonderWaterTestCopyBox.Parent then
-        wonderWaterTestCopyBox.Text = report
-    end
+    local progressText = progress
+        and string.format("%d/%d", progress.current, progress.required)
+        or "progress unavailable"
     if elfredAutoStatus and elfredAutoStatus.Parent then
-        local remaining = math.max(0, math.ceil(ELfred_SUBMIT_COOLDOWN - (os.clock() - elfredLastSubmitAt)))
+        local remaining = math.max(0, math.ceil(
+            ELfred_SUBMIT_COOLDOWN - (os.clock() - elfredLastSubmitAt)
+        ))
         elfredAutoStatus.Text = string.format(
-            "ELFRED AUTO SUBMIT | %s | Attempts: %d | Next check: %ds | %s",
+            "ELFRED AUTO SUBMIT | %s | Attempts: %d | Next: %ds | %s",
             state.switches.elfredAutoSubmit and "ON" or "OFF",
             elfredSubmitAttempts,
             remaining,
@@ -1045,11 +920,11 @@ task.spawn(function()
                         else
                             elfredLastResult = "Request fired; progress unreadable"
                         end
-                        elfredLastAtText = os.date("%H:%M:%S")
+                        elfredLastSubmitAtText = os.date("%H:%M:%S")
                         log("Elfred SubmitAll: " .. elfredLastResult)
                     else
                         elfredLastResult = "Local FireServer error: " .. tostring(err)
-                        elfredLastAtText = os.date("%H:%M:%S")
+                        elfredLastSubmitAtText = os.date("%H:%M:%S")
                         log("Elfred SubmitAll failed locally.")
                     end
                     updateElfredReport()
