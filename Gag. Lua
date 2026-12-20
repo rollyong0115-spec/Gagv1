@@ -590,7 +590,7 @@ connect(elfredCopyReportButton.MouseButton1Click, function()
         "Auto Submit: " .. (state.switches.elfredAutoSubmit and "ON" or "OFF"),
         "Inventory: " .. inventoryText,
         "Elfred scan count: " .. tostring(state.elfredScanCount or 0),
-        "Elfred scan interval: 0.20s | retry window: 0.75s | request gap: 0.08s",
+        "Elfred scan: 0.20s | retry: 0.75s | max batch: 30 crops | inter-batch gap: 0.08s",
         "Last collector diagnostic: " .. tostring(state.elfredDiagnostic or "Waiting for first scan"),
         "Last general status: " .. tostring(state.lastLog or "None"),
         "Fruit requests total: " .. tostring(state.fruitRequests or 0),
@@ -2815,8 +2815,8 @@ local function collectChristmasPlants(now)
 end
 
 -- Elfred-only collector: restricts requests to known Christmas crop plant models
--- on the local player's own farm. The server payload shape matches the captured
--- Crops.Collect call: FireServer({plantInstance}).
+-- on the local player's own farm. The Cobalt capture shows up to 30 crop
+-- instances inside one array argument: FireServer({plant1, ..., plant30}).
 local ELFRED_CHRISTMAS_CROP_NAMES = {
     ["Festive Carrot"] = true,
     ["Festive Festive Carrot"] = true,
@@ -2879,6 +2879,7 @@ local ELFRED_SCAN_INTERVAL = 0.20
 local ELFRED_FRUIT_RETRY_SECONDS = 0.75
 local ELFRED_FALLBACK_RETRY_SECONDS = 0.75
 local ELFRED_PROMPT_RETRY_SECONDS = 0.75
+local ELFRED_MAX_BATCH_SIZE = 30
 local ELFRED_REQUEST_GAP = 0.08
 
 local function getElfredFreshRipeFruits(plant, serverTime, now)
@@ -3028,9 +3029,10 @@ local function collectElfredChristmasCrops(now)
         return
     end
 
-    local sent, failed = 0, 0
+    local sentBatches, sentTargets, failedBatches = 0, 0, 0
     local stopReason = nil
-    for _, entry in ipairs(candidates) do
+    local batchStart = 1
+    while batchStart <= #candidates do
         if not state.alive or not state.switches.elfredChristmasCollect then
             stopReason = "collector toggle disabled"
             break
@@ -3040,39 +3042,62 @@ local function collectElfredChristmasCrops(now)
             break
         end
 
-        local ok, err = pcall(function()
-            collectRemote:FireServer({entry.target})
-        end)
-        if ok then
-            sent += 1
-            state.fruitRequests += 1
-            for fruit, growTime in pairs(entry.fruitCycles) do
-                elfredFruitAttempts[fruit] = {growTime = growTime, at = now}
+        local batchTargets = {}
+        local batchEntries = {}
+        local batchEnd = math.min(batchStart + ELFRED_MAX_BATCH_SIZE - 1, #candidates)
+        for index = batchStart, batchEnd do
+            local entry = candidates[index]
+            if typeof(entry.target) == "Instance" then
+                batchTargets[#batchTargets + 1] = entry.target
+                batchEntries[#batchEntries + 1] = entry
             end
-            if entry.fromNilTarget then
-                elfredFallbackAttempts[entry.target] = now
-            end
-            if entry.fromPrompt then
-                elfredPromptAttempts[entry.target] = now
-            end
-        else
-            failed += 1
-            state.lastLog = "Elfred collect failed for " .. tostring(entry.target.Name)
-                .. ": " .. tostring(err)
         end
-        task.wait(ELFRED_REQUEST_GAP)
+
+        if #batchTargets > 0 then
+            local ok, err = pcall(function()
+                -- Match Cobalt's captured shape: one array containing up to 30 crop instances.
+                collectRemote:FireServer(batchTargets)
+            end)
+            if ok then
+                sentBatches += 1
+                sentTargets += #batchTargets
+                state.fruitRequests += #batchTargets
+                for _, entry in ipairs(batchEntries) do
+                    for fruit, growTime in pairs(entry.fruitCycles) do
+                        elfredFruitAttempts[fruit] = {growTime = growTime, at = now}
+                    end
+                    if entry.fromNilTarget then
+                        elfredFallbackAttempts[entry.target] = now
+                    end
+                    if entry.fromPrompt then
+                        elfredPromptAttempts[entry.target] = now
+                    end
+                end
+            else
+                failedBatches += 1
+                state.lastLog = "Elfred batch " .. sentBatches + failedBatches
+                    .. " failed locally: " .. tostring(err)
+            end
+        end
+
+        batchStart = batchEnd + 1
+        if batchStart <= #candidates then
+            task.wait(ELFRED_REQUEST_GAP)
+        end
     end
 
     local inventoryText = state.inventoryKnown
         and (tostring(state.count) .. "/" .. tostring(state.capacity))
         or "unknown"
-    state.elfredDiagnostic = "Elfred collect | requests sent: " .. sent .. "/" .. #candidates
+    state.elfredDiagnostic = "Elfred collect | batches sent: " .. sentBatches
+        .. " | crop targets sent: " .. sentTargets .. "/" .. #candidates
+        .. " | max batch: " .. ELFRED_MAX_BATCH_SIZE
         .. " | ripe fruits detected: " .. ripeFruitCount
         .. " | prompts: " .. promptCount
         .. " | Cobalt nil matches: " .. nilMatchCount
         .. " | inventory: " .. inventoryText
         .. (stopReason and (" | paused: " .. stopReason) or "")
-        .. (failed > 0 and (" | local errors: " .. failed) or "")
+        .. (failedBatches > 0 and (" | failed batches: " .. failedBatches) or "")
     state.lastLog = state.elfredDiagnostic
 end
 
