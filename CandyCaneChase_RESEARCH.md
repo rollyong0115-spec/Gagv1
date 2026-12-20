@@ -1,10 +1,20 @@
-# Candy Cane Chase — capture analysis and development notes
+# Candy Cane Chase — capture analysis and Auto Chase Beta
 
-## Status
+## Current implementation
 
-The current GAG hub includes a **read-only Candy Cane Chase monitor** in the Events page. The separate `CandyCaneChaseResearch.lua` file is a standalone read-only research scanner.
+The GAG hub now includes a **movement-based Auto Chase (BETA)** on the Events page, alongside a read-only event monitor.
 
-No automated movement, teleport, direct collection request, or reward claim was added. The supplied captures do not contain the Candy Cane world-object positions or the game's proximity interaction logic, so an Auto Chase implementation would otherwise be guesswork.
+The Auto Chase toggle:
+- Stays OFF until manually enabled.
+- Waits for the live Candy Cane rain signal.
+- Searches Workspace for physical Models/BaseParts with `Candy` or `Cane` in their names.
+- Picks the nearest candidate within 900 studs and walks toward its horizontal position with the normal `Humanoid:MoveTo` movement API.
+- If a candidate contains a `ProximityPrompt`, it attempts the prompt's normal hold interaction when close enough.
+- Watches the live `RainCollected` counter; when progress changes, it drops the previous target and looks for the next one.
+- Stops moving when the rain ends, the toggle is turned OFF, or the hub is closed.
+- Does **not** call the `CandyCaneChase.Collect` remote or the `Claim` RemoteFunction.
+
+This is an initial Beta, not a confirmed working chase on the live map. It can only find objects whose names contain `Candy` or `Cane`. If the game uses generic instance names, it will report no targets; use **SCAN WORLD** and **COPY REPORT** to gather more evidence.
 
 ## Source captures rechecked
 
@@ -13,52 +23,47 @@ No automated movement, teleport, direct collection request, or reward claim was 
 
 ## Confirmed client-visible event flow
 
-All names and values below are copied from the 2026-12-20 capture; they are evidence of what that client session observed, not a guarantee that a future game version will behave identically.
+All names and values below are copied from the 2026-12-20 capture; they describe the observed session, not a guarantee that a future game version behaves identically.
 
 | Component | Captured behavior |
 |---|---|
-| `ReplicatedStorage.GameEvents.Events.Christmas2026Event.CandyCaneChase.Effect` | RemoteEvent. Received `RainStarted` with `{ Id = "R41_1797715800" }`, then later `Rewarded` with a reward payload. |
+| `ReplicatedStorage.GameEvents.Events.Christmas2026Event.CandyCaneChase.Effect` | RemoteEvent. Received `RainStarted` with `{ Id = "R41_1797715800" }`, then later `Rewarded`. |
 | `...CandyCaneChase.Collect` | RemoteEvent. Captured outgoing client calls had two arguments: the live rain ID and an integer index. |
-| `...CandyCaneChase.Claim` | RemoteFunction. A no-argument invocation was observed, and its captured response reported `Success = true`, `Claims = 1`, `Count = 28`, and a `Christmas Kitsune Chest` reward (Seed Pack, quantity 1). |
+| `...CandyCaneChase.Claim` | RemoteFunction. A no-argument invocation was observed. Its captured response reported `Success = true`, `Claims = 1`, `Count = 28`, and a `Christmas Kitsune Chest` reward. |
 | `ReplicatedStorage.GameEvents.DataStream` | RemoteEvent. `UpdateData` entries exposed `ROOT/Christmas2026Event/CandyCaneChase/CandyCanes`, `.../RainCollected`, `.../RainId`, and `.../RewardsClaimed`. |
-| `ReplicatedStorage.GameEvents.Notification` | Reported “It's raining Candy Canes! Collect them before they melt away!”, a 50-Candy-Canes reward prompt, and later “The Candy Canes stopped falling... grab the last ones!” |
+| `ReplicatedStorage.GameEvents.Notification` | Reported the start of Candy Cane rain, a 50-Candy-Canes reward prompt, and later “The Candy Canes stopped falling... grab the last ones!” |
 
-### Measurements in this one session
+### Measurements in the captured session
 
-- The `RainStarted` event supplied rain ID `R41_1797715800`.
-- 65 outgoing `Collect` calls were captured for that same ID. The integer argument values were a permutation of 1 through 65, with each value appearing once in the capture.
-- The visible profile updates advanced `RainCollected` from 1 through 65. During those updates, `CandyCanes` was observed from 14 through 78.
+- The `RainStarted` effect supplied rain ID `R41_1797715800`.
+- Exactly 65 outgoing `Collect` calls were present for that ID.
+- The integer arguments were a permutation of 1 through 65: all 65 values appeared once, with no missing or repeated index.
+- Visible profile updates advanced `RainCollected` to 65. `CandyCanes` was observed increasing from 14 through 78.
 - The “50 Candy Canes” notification asked the player to talk to the Christmas Kitsune for a chest.
-- The captured `Claim` response reported a successful chest claim. A nearby profile update showed `RewardsClaimed = 9`; this is recorded as a raw observed value and its exact counter semantics are not inferred here.
-- The later `Rewarded` effect named a Christmas Kitsune Chest.
+- The captured `Claim` response reported success and a Christmas Kitsune Chest reward.
+- A later `Rewarded` effect named a Christmas Kitsune Chest.
 
-## What the captures do not prove
+These facts describe a single captured session. They do not justify hardcoding that rain ID, index range, or any current-world target.
 
-- Neither capture includes a Candy Cane collectible's Workspace path, model name, CFrame, or position.
-- They do not show a ProximityPrompt, ClickDetector, touch part, or other world interaction that explains how a collectible becomes eligible.
-- The `Collect` call shape is captured client traffic, not proof that manually replaying it is a supported or valid collection method. The hub intentionally does not replay those calls.
-- The `FireDrop` CFrame near the chest reward is the reward drop location, not a Candy Cane spawn location.
-- The log contains the “stopped falling” notification rather than a confirmed `RainEnded` Effect event.
+## What is still unknown
 
-## Files and how to use them
+- Neither capture identifies a Candy Cane collectible's Workspace path, model name, CFrame, or position.
+- Neither capture shows whether a Candy Cane is collected by touch, a ProximityPrompt, or another normal client interaction.
+- The captured `Collect` call is evidence of client traffic, not proof that manually replaying it is the correct game mechanic. The Auto Chase deliberately does not replay it.
+- The nearby `FireDrop` CFrame belongs to the Christmas Kitsune Chest reward drop, not a Candy Cane spawn.
+- The log contains the “stopped falling” notification rather than a clearly named `RainEnded` effect.
 
-- `Gag. Lua`: Events page now has **Candy Cane Chase Monitor**, **SCAN WORLD**, and **COPY REPORT**. The monitor reads the Effect, DataStream, and Notification events; the scan lists Workspace Models/BaseParts whose names contain “Candy” or “Cane”.
-- `CandyCaneChaseResearch.lua`: standalone version of the read-only monitor and name-based Workspace scanner.
-- This file: capture facts, unknowns, and the next research steps.
+## How to use the hub
 
-Run the monitor while the rain is active. Use **SCAN WORLD** and **COPY REPORT**, then inspect the returned object paths and positions. If the scan finds no name-matched instances, the game may use generic names; that result alone does not establish that the collectibles are absent.
+1. Run the latest `Gag. Lua` on the research branch.
+2. Open **Events**.
+3. Enable **Candy Cane Chase Monitor** to display the rain ID and progress.
+4. During a rain, enable **Auto Chase Candy Canes (BETA)**.
+5. Watch the chase status. It will show the selected target and distance, or explain that no Candy/Cane-named target was found.
+6. Use **SCAN WORLD** and **COPY REPORT** if it cannot find targets, then share that report so the target matcher can be adapted to the actual object hierarchy.
 
-## Next capture needed for an actual chase
+The standalone `CandyCaneChaseResearch.lua` remains read-only and can be run separately to inspect candidates.
 
-A useful next capture must establish the physical target and the normal interaction path:
+## Verification boundary
 
-1. Run the read-only scanner before a rain starts and again while the rain is active.
-2. Record newly added Workspace Models/BaseParts around the start of the event, including full paths, classes, and positions.
-3. Inspect candidate objects for visible prompts/touch parts and capture the normal in-game interaction that collects one item.
-4. Confirm the character can reach the target using ordinary movement and verify the progress counter changes.
-
-Only after the target objects and legitimate interaction behavior are established should an Auto Chase movement implementation be designed. Do not treat a guessed index, stale rain ID, or captured remote call as proof of a collectible's location or eligibility.
-
-## Safety and verification
-
-This branch's Candy Cane additions are read-only diagnostics. They do not move the character, call `Collect`, or invoke `Claim`. Static repository checks can verify the monitor code is present; live object discovery and behavior still require a test in the Roblox experience.
+Static repository checks can verify that the toggle, movement worker, progress listener, rain-state handling, and stop/cleanup logic are present. They cannot establish that the live experience names its spawned candy objects with `Candy` or `Cane`, that objects are reachable, or that a particular prompt/touch is the correct pickup interaction. The first live test should use a small number of targets and confirm that the visible `RainCollected` counter increases as the character reaches them.
