@@ -425,6 +425,7 @@ local getPlayerGuiTextObjects
 local updateElfredReport
 local updateCandyCaneMonitorStatus
 local updateCandyCaneChaseStatus
+local updateCandyCaneTeleportStatus
 
 local function addToggle(key, title, description, parent)
     local row = make("Frame", {
@@ -498,6 +499,13 @@ local function addToggle(key, title, description, parent)
                 pcall(state.candyCaneStart)
             end
             updateCandyCaneChaseStatus()
+        elseif key == "autoCandyCaneTeleport" and updateCandyCaneTeleportStatus then
+            if not state.switches[key] and type(state.candyCaneTeleportStop) == "function" then
+                pcall(state.candyCaneTeleportStop)
+            elseif state.switches[key] and type(state.candyCaneTeleportStart) == "function" then
+                pcall(state.candyCaneTeleportStart)
+            end
+            updateCandyCaneTeleportStatus()
         end
 
         if key == "anubis" and state.switches[key] then
@@ -643,6 +651,7 @@ do
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
 addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks across the live CandyCanes model points during a rain; no blind index requests.")
+addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Teleports to cane candidates and checks the server RainCollected counter after each stop.")
 local candyCaneData = {
     active = false,
     rainId = "Unknown",
@@ -657,8 +666,19 @@ local candyCaneData = {
 local candyCaneStatus = hint("CANDY CANE CHASE | Monitor OFF | Waiting for event data.", 86)
 local candyCaneWorldStatus = hint("WORLD SCAN | Not scanned. Scan during a Candy Cane rain.", 34)
 local candyCaneChaseStatus = hint("AUTO WALK | OFF | Waiting for you to enable it.", 44)
+local candyCaneTeleportStatus = hint("AUTO TP | OFF | Waiting for you to enable it.", 58)
 local candyCaneRuntime = {
     movementGeneration = 0,
+    collectionGeneration = 0,
+    teleportGeneration = 0,
+    teleporting = false,
+    teleportRainId = nil,
+    teleportVisitedTargets = {},
+    teleportTargetsTotal = 0,
+    teleportCount = 0,
+    teleportUnconfirmed = 0,
+    teleportCurrentTarget = "None",
+    teleportDiagnostic = "OFF",
     collecting = false,
     collectionRainId = nil,
     visitedTargets = {},
@@ -688,6 +708,21 @@ updateCandyCaneChaseStatus = function(message)
         .. " | Skipped: " .. tostring(candyCaneRuntime.targetsSkipped)
         .. "\nTarget: " .. tostring(candyCaneRuntime.currentTarget)
         .. "\n" .. tostring(candyCaneRuntime.diagnostic)
+end
+
+updateCandyCaneTeleportStatus = function(message)
+    if message then candyCaneRuntime.teleportDiagnostic = tostring(message) end
+    local enabled = state.switches.autoCandyCaneTeleport == true
+    local rain = candyCaneData.active and "RAIN ACTIVE" or "WAITING FOR RAIN"
+    local mode = candyCaneRuntime.teleporting and "TELEPORTING" or "IDLE"
+    candyCaneTeleportStatus.Text = "AUTO TP | " .. (enabled and "ON" or "OFF")
+        .. " | " .. rain .. " | " .. mode
+        .. "\nRain ID: " .. tostring(candyCaneData.rainId)
+        .. " | Stops: " .. tostring(candyCaneRuntime.teleportCount)
+        .. " | Unconfirmed: " .. tostring(candyCaneRuntime.teleportUnconfirmed)
+        .. "\nCandidates: " .. tostring(candyCaneRuntime.teleportTargetsTotal)
+        .. " | Target: " .. tostring(candyCaneRuntime.teleportCurrentTarget)
+        .. "\n" .. tostring(candyCaneRuntime.teleportDiagnostic)
 end
 
 updateCandyCaneMonitorStatus = function()
@@ -851,6 +886,12 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "Time: " .. os.date("%Y-%m-%d %H:%M:%S"),
         "Monitor: " .. (state.switches.candyCaneMonitor and "ON" or "OFF"),
         "Auto Walk Toggle: " .. (state.switches.autoCandyCaneChase and "ON" or "OFF"),
+        "Auto TP Toggle: " .. (state.switches.autoCandyCaneTeleport and "ON" or "OFF"),
+        "Teleport stops: " .. tostring(candyCaneRuntime.teleportCount),
+        "Teleport unconfirmed: " .. tostring(candyCaneRuntime.teleportUnconfirmed),
+        "Teleport candidates: " .. tostring(candyCaneRuntime.teleportTargetsTotal),
+        "Teleport target: " .. tostring(candyCaneRuntime.teleportCurrentTarget),
+        "Teleport status: " .. tostring(candyCaneRuntime.teleportDiagnostic),
         "Rain Active: " .. tostring(candyCaneData.active),
         "Rain ID: " .. tostring(candyCaneData.rainId),
         "Candy Canes: " .. tostring(candyCaneData.candyCanes),
@@ -1158,6 +1199,256 @@ task.spawn(function()
     end
 end)
 
+
+local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character, root)
+    local targets = {}
+    local seen = {}
+
+    local function addTarget(object, source)
+        if not object or not object.Parent then return end
+        if object:IsDescendantOf(character) then return end
+
+        local position
+        local ok = pcall(function()
+            if object:IsA("BasePart") then
+                position = object.Position
+            elseif object:IsA("Model") then
+                position = object:GetPivot().Position
+            end
+        end)
+        if not ok or not position then return end
+        if (position - root.Position).Magnitude > 1200 then return end
+
+        local key = tostring(math.floor(position.X / 2 + 0.5))
+            .. ":" .. tostring(math.floor(position.Y / 2 + 0.5))
+            .. ":" .. tostring(math.floor(position.Z / 2 + 0.5))
+        if seen[key] then return end
+        seen[key] = true
+
+        targets[#targets + 1] = {
+            key = key,
+            position = position + Vector3.new(0, 1.5, 0),
+            name = object.Name,
+            source = source,
+            instance = object,
+        }
+    end
+
+    -- Prefer explicitly named physical pickups elsewhere in Workspace.
+    -- Ignore the event's root/container names so those are not treated as a pickup.
+    local directCount = 0
+    local scanOK, scanError = pcall(function()
+        for _, object in ipairs(workspace:GetDescendants()) do
+            if (object:IsA("BasePart") or object:IsA("Model"))
+                and object.Name ~= "CandyCaneChaseModel"
+                and object.Name ~= "CandyCanes"
+                and not (chaseModel and object:IsDescendantOf(chaseModel)) then
+                local lowerName = string.lower(object.Name)
+                if lowerName:find("candy", 1, true) or lowerName:find("cane", 1, true) then
+                    local before = #targets
+                    addTarget(object, "Named Workspace object")
+                    if #targets > before then directCount += 1 end
+                end
+            end
+        end
+    end)
+
+    if not scanOK then
+        return {}, "Workspace scan error: " .. tostring(scanError)
+    end
+
+    if directCount > 0 then
+        return targets, "Named Workspace candidates"
+    end
+
+    -- Fallback: the known CandyCanes container contains generic-named parts.
+    -- These points are NOT confirmed pickups; each teleport is checked against
+    -- the live RainCollected value before reporting any success.
+    if canesContainer then
+        for _, object in ipairs(canesContainer:GetDescendants()) do
+            if object:IsA("BasePart") and object.Transparency < 1 then
+                addTarget(object, "CandyCanes model fallback (unverified)")
+            end
+        end
+        return targets, "CandyCanes model fallback (unverified)"
+    end
+
+    return {}, "No named cane objects or CandyCanes fallback container found."
+end
+
+state.candyCaneTeleportStop = function()
+    candyCaneRuntime.teleportGeneration += 1
+    candyCaneRuntime.teleporting = false
+    candyCaneRuntime.teleportCurrentTarget = "Stopped"
+    updateCandyCaneTeleportStatus("Auto TP stopped.")
+end
+
+local function startCandyCaneTeleportCollector()
+    if not state.alive or not state.switches.autoCandyCaneTeleport then return end
+    if not candyCaneData.active then
+        updateCandyCaneTeleportStatus("Enabled | waiting for Candy Cane rain.")
+        return
+    end
+
+    local rainId = tostring(candyCaneData.rainId or "")
+    if rainId == "" or rainId == "Unknown" then
+        updateCandyCaneTeleportStatus("Rain is active, but the live RainId has not arrived yet.")
+        return
+    end
+    if candyCaneRuntime.teleporting and candyCaneRuntime.teleportRainId == rainId then
+        return
+    end
+
+    local localPlayer = game:GetService("Players").LocalPlayer
+    local character = localPlayer and localPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not character or not humanoid or not root or humanoid.Health <= 0 then
+        updateCandyCaneTeleportStatus("Waiting for a live character/HumanoidRootPart.")
+        return
+    end
+
+    local chaseModel = workspace:FindFirstChild("CandyCaneChaseModel", true)
+    local canesContainer = chaseModel and chaseModel:FindFirstChild("CandyCanes", true)
+
+    candyCaneRuntime.teleportGeneration += 1
+    local generation = candyCaneRuntime.teleportGeneration
+    candyCaneRuntime.teleporting = true
+    candyCaneRuntime.teleportRainId = rainId
+    candyCaneRuntime.teleportVisitedTargets = {}
+    candyCaneRuntime.teleportTargetsTotal = 0
+    candyCaneRuntime.teleportCount = 0
+    candyCaneRuntime.teleportUnconfirmed = 0
+    candyCaneRuntime.teleportCurrentTarget = "Scanning"
+    candyCaneRuntime.teleportDiagnostic = "Starting position scan for this rain."
+    updateCandyCaneTeleportStatus()
+
+    task.spawn(function()
+        while generation == candyCaneRuntime.teleportGeneration
+            and state.alive
+            and gui.Parent
+            and state.switches.autoCandyCaneTeleport
+            and candyCaneData.active
+            and tostring(candyCaneData.rainId) == rainId
+            and character.Parent
+            and humanoid.Health > 0
+            and root.Parent do
+
+            local latestChaseModel = workspace:FindFirstChild("CandyCaneChaseModel", true)
+            local latestContainer = latestChaseModel
+                and latestChaseModel:FindFirstChild("CandyCanes", true)
+            local targets, sourceLabel = getCandyCaneTeleportTargets(
+                latestContainer, latestChaseModel, character, root
+            )
+            candyCaneRuntime.teleportTargetsTotal = #targets
+
+            local nextTarget
+            local nextDistance = math.huge
+            for _, target in ipairs(targets) do
+                if not candyCaneRuntime.teleportVisitedTargets[target.key]
+                    and target.instance and target.instance.Parent then
+                    local distance = (root.Position - target.position).Magnitude
+                    if distance < nextDistance then
+                        nextDistance = distance
+                        nextTarget = target
+                    end
+                end
+            end
+
+            if nextTarget then
+                candyCaneRuntime.teleportCurrentTarget = nextTarget.name
+                    .. " @ " .. nextTarget.key
+                candyCaneRuntime.teleportDiagnostic = sourceLabel
+                    .. " | teleporting to candidate; checking server progress."
+                updateCandyCaneTeleportStatus()
+
+                local before = tonumber(candyCaneData.rainCollected)
+                local teleportOK, teleportError = pcall(function()
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.AssemblyAngularVelocity = Vector3.zero
+                    root.CFrame = CFrame.new(nextTarget.position)
+                end)
+
+                if not teleportOK then
+                    candyCaneRuntime.teleportUnconfirmed += 1
+                    candyCaneRuntime.teleportDiagnostic = "Teleport failed locally: "
+                        .. tostring(teleportError)
+                else
+                    local deadline = os.clock() + 1.25
+                    local after = before
+                    while os.clock() < deadline do
+                        if generation ~= candyCaneRuntime.teleportGeneration
+                            or not state.switches.autoCandyCaneTeleport
+                            or not candyCaneData.active
+                            or not root.Parent then
+                            break
+                        end
+                        task.wait(0.1)
+                        after = tonumber(candyCaneData.rainCollected)
+                        if before and after and after > before then break end
+                    end
+
+                    if before and after and after > before then
+                        local gained = after - before
+                        candyCaneRuntime.teleportCount += 1
+                        candyCaneRuntime.teleportDiagnostic = "Server confirmed progress +"
+                            .. tostring(gained) .. " (" .. tostring(before)
+                            .. " -> " .. tostring(after) .. ")."
+                    else
+                        candyCaneRuntime.teleportUnconfirmed += 1
+                        candyCaneRuntime.teleportDiagnostic = "No RainCollected increase observed at this point; moving to next candidate."
+                    end
+                end
+
+                candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = true
+                updateCandyCaneTeleportStatus()
+                task.wait(0.15)
+            else
+                candyCaneRuntime.teleportCurrentTarget = "Waiting for new candidates"
+                candyCaneRuntime.teleportDiagnostic = sourceLabel
+                    .. " | scanned " .. tostring(#targets)
+                    .. " candidate(s); all current points visited. Rechecking for new spawns."
+                updateCandyCaneTeleportStatus()
+                task.wait(2)
+            end
+        end
+
+        if generation == candyCaneRuntime.teleportGeneration then
+            candyCaneRuntime.teleporting = false
+            candyCaneRuntime.teleportCurrentTarget = "Route stopped"
+            if not candyCaneData.active then
+                candyCaneRuntime.teleportDiagnostic = "Rain ended; Auto TP stopped."
+            else
+                candyCaneRuntime.teleportDiagnostic = "Auto TP stopped | server-confirmed progress: "
+                    .. tostring(candyCaneRuntime.teleportCount)
+                    .. " | unconfirmed stops: " .. tostring(candyCaneRuntime.teleportUnconfirmed)
+            end
+            updateCandyCaneTeleportStatus()
+        end
+    end)
+end
+
+state.candyCaneTeleportStart = startCandyCaneTeleportCollector
+
+-- Retry startup while Auto TP is enabled, including when the toggle is enabled
+-- before the DataStream rain state becomes available.
+task.spawn(function()
+    while state.alive and gui.Parent do
+        if state.switches.autoCandyCaneTeleport then
+            if candyCaneData.active and not candyCaneRuntime.teleporting then
+                local ok, err = pcall(startCandyCaneTeleportCollector)
+                if not ok then
+                    candyCaneRuntime.teleportDiagnostic = "Auto TP startup error: " .. tostring(err)
+                    updateCandyCaneTeleportStatus()
+                end
+            elseif not candyCaneData.active and not candyCaneRuntime.teleporting then
+                updateCandyCaneTeleportStatus("Auto TP ON | waiting for active rain data.")
+            end
+        end
+        task.wait(1)
+    end
+end)
+
 local function claimCandyCaneReward()
     if candyCaneRuntime.claimBusy then return end
     local claimRemote = findRemote("Events/Christmas2026Event/CandyCaneChase/Claim")
@@ -1210,6 +1501,12 @@ if candyCaneEffect and candyCaneEffect:IsA("RemoteEvent") then
                     candyCaneRuntime.collectionGeneration += 1
                     candyCaneRuntime.collecting = false
                     candyCaneRuntime.collectionRainId = newRainId
+                    candyCaneRuntime.teleportGeneration += 1
+                    candyCaneRuntime.teleporting = false
+                    candyCaneRuntime.teleportRainId = newRainId
+                    candyCaneRuntime.teleportVisitedTargets = {}
+                    candyCaneRuntime.teleportCount = 0
+                    candyCaneRuntime.teleportUnconfirmed = 0
                     candyCaneRuntime.visitedTargets = {}
                     candyCaneRuntime.targetsReached = 0
                     candyCaneRuntime.targetsSkipped = 0
@@ -1222,6 +1519,9 @@ if candyCaneEffect and candyCaneEffect:IsA("RemoteEvent") then
             candyCaneRuntime.lastProgressAt = os.clock()
             if type(state.candyCaneStart) == "function" then
                 pcall(state.candyCaneStart)
+            end
+            if type(state.candyCaneTeleportStart) == "function" then
+                pcall(state.candyCaneTeleportStart)
             end
         elseif effectName == "Rewarded" then
             -- The capture shows Rewarded is emitted after Claim succeeds;
@@ -1273,6 +1573,12 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
                     candyCaneRuntime.collectionGeneration += 1
                     candyCaneRuntime.collecting = false
                     candyCaneRuntime.collectionRainId = liveRainId
+                    candyCaneRuntime.teleportGeneration += 1
+                    candyCaneRuntime.teleporting = false
+                    candyCaneRuntime.teleportRainId = liveRainId
+                    candyCaneRuntime.teleportVisitedTargets = {}
+                    candyCaneRuntime.teleportCount = 0
+                    candyCaneRuntime.teleportUnconfirmed = 0
                     candyCaneRuntime.visitedTargets = {}
                     candyCaneRuntime.targetsReached = 0
                     candyCaneRuntime.targetsSkipped = 0
@@ -1301,6 +1607,9 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
                 if type(state.candyCaneStart) == "function" then
                     pcall(state.candyCaneStart)
                 end
+                if type(state.candyCaneTeleportStart) == "function" then
+                    pcall(state.candyCaneTeleportStart)
+                end
             end
             updateCandyCaneMonitorStatus()
             updateCandyCaneChaseStatus()
@@ -1319,10 +1628,16 @@ if candyCaneNotification and candyCaneNotification:IsA("RemoteEvent") then
             if type(state.candyCaneStart) == "function" then
                 pcall(state.candyCaneStart)
             end
+            if type(state.candyCaneTeleportStart) == "function" then
+                pcall(state.candyCaneTeleportStart)
+            end
         elseif lower:find("stopped falling", 1, true) then
             candyCaneData.active = false
             if type(state.candyCaneStop) == "function" then
                 pcall(state.candyCaneStop)
+            end
+            if type(state.candyCaneTeleportStop) == "function" then
+                pcall(state.candyCaneTeleportStop)
             end
         end
         updateCandyCaneMonitorStatus()
@@ -1336,6 +1651,7 @@ end
 
 updateCandyCaneMonitorStatus()
 updateCandyCaneChaseStatus("OFF")
+updateCandyCaneTeleportStatus("OFF")
 end
 
 local wonderWaterMonitorLastUpdate = 0
