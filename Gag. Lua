@@ -535,6 +535,86 @@ addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 
 -- Christmas plant selling is intentionally manual to protect Tinsel gift crops.
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 
+-- WONDER WATER MONITOR: read-only UI tracking for the Christmas Plants submission.
+-- It does not fire remotes or submit plants. Progress/reward values are reported
+-- only when they are visible in the player's own UI.
+local wonderWaterMonitorStatus = hint(
+    "WONDER WATER | Monitor OFF | Open the Christmas tree event UI to read progress.",
+    42
+)
+addToggle("wonderWaterMonitor", "Wonder Water Monitor", "Read-only Christmas Plants progress and visible reward tracking")
+
+local wonderWaterProgressCache = nil
+local wonderWaterRewardCache = nil
+local wonderWaterMonitorLastUpdate = 0
+
+local function readWonderWaterProgress()
+    local best = nil
+    for _, object in ipairs(getPlayerGuiTextObjects()) do
+        if object and object.Parent then
+            local labelText = tostring(object.Text or "")
+            if labelText:lower():find("christmas plants", 1, true) then
+                local combined = labelText
+                for _, sibling in ipairs(object.Parent:GetChildren()) do
+                    if sibling:IsA("TextLabel") or sibling:IsA("TextButton") or sibling:IsA("TextBox") then
+                        combined ..= " " .. tostring(sibling.Text or "")
+                    end
+                end
+                local current, required = combined:match("(%d[%d,]*)%s*/%s*(%d[%d,]*)")
+                current = tonumber(current and current:gsub(",", ""))
+                required = tonumber(required and required:gsub(",", ""))
+                if current and required and required > 0 and current <= required then
+                    best = {current = current, required = required}
+                    break
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function readVisibleWonderWaterCount()
+    for _, object in ipairs(getPlayerGuiTextObjects()) do
+        if object and object.Parent then
+            local value = tostring(object.Text or "")
+            if value:lower():find("wonder water", 1, true) then
+                local count = value:match("[xX]%s*(%d[%d,]*)")
+                    or value:match("(%d[%d,]*)%s*[xX]")
+                if count then
+                    return tonumber(count:gsub(",", "")), value
+                end
+                return nil, value
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function updateWonderWaterMonitor(now)
+    if not wonderWaterMonitorStatus or not wonderWaterMonitorStatus.Parent then return end
+    if not state.switches.wonderWaterMonitor then
+        wonderWaterMonitorStatus.Text = "WONDER WATER | Monitor OFF"
+        return
+    end
+    if now - wonderWaterMonitorLastUpdate < 3 then return end
+    wonderWaterMonitorLastUpdate = now
+
+    wonderWaterProgressCache = readWonderWaterProgress()
+    local rewardCount, rewardText = readVisibleWonderWaterCount()
+    if wonderWaterProgressCache then
+        local p = wonderWaterProgressCache
+        wonderWaterMonitorStatus.Text = string.format(
+            "WONDER WATER | Christmas Plants: %d/%d | Reward: %s",
+            p.current, p.required,
+            rewardCount and tostring(rewardCount) or (rewardText and "visible (count unreadable)" or "not visible")
+        )
+    else
+        wonderWaterMonitorStatus.Text = "WONDER WATER | Christmas Plants progress not visible. Open the event UI."
+            .. (rewardText and (" | Reward UI: " .. rewardText) or " | Reward count not visible")
+    end
+end
+
+
 setPage("Tools")
 section("TOOLS & AUTOMATION")
 local collectionDiagnostics = hint("COLLECTION DIAGNOSTICS | Waiting for collector checks.", 58)
@@ -2724,6 +2804,8 @@ task.spawn(function()
         if state.switches.christmasPlantCollect then
             collectChristmasPlants(now)
         end
+
+        updateWonderWaterMonitor(now)
 
         -- Avoid duplicate fruit collection requests when both modes are enabled.
         if state.switches.anubis then
