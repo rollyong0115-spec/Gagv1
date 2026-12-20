@@ -39,6 +39,16 @@ if type(env.GAG_Christmas_Close) == "function" then
     pcall(env.GAG_Christmas_Close)
 end
 
+-- Remove orphaned copies of this hub UI left behind by earlier executions.
+-- Destroying the old ScreenGui also lets its gui.Parent-guarded workers exit.
+for _, child in ipairs(playerGui:GetChildren()) do
+    if child:IsA("ScreenGui")
+        and (child.Name == "GAG_Christmas_Event_Hub_V1"
+            or child.Name == "GAG_Christmas_Event_Hub") then
+        pcall(function() child:Destroy() end)
+    end
+end
+
 local CHRISTMAS_GIFT_SUBMIT_COOLDOWN = 60
 local CHRISTMAS_AUTO_SELL_INTERVAL = 30
 
