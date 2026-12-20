@@ -568,43 +568,107 @@ addToggle(
 
 local wonderWaterMonitorLastUpdate = 0
 
+local function isWonderWaterTextObject(object)
+    return object and (
+        object:IsA("TextLabel")
+        or object:IsA("TextButton")
+        or object:IsA("TextBox")
+    )
+end
+
 local function getWonderWaterTextObjects()
     local objects = {}
-    for _, object in ipairs(getPlayerGuiTextObjects()) do
-        objects[#objects + 1] = object
-    end
+    local seen = {}
 
-    -- The 0/200 counter shown above the tree can live in a Workspace BillboardGui,
-    -- not PlayerGui. Inspect only the known Christmas tree platform subtree.
-    local interaction = workspace:FindFirstChild("Interaction")
-    local platform = interaction and interaction:FindFirstChild("Christmas2026TreePlatform")
-    if platform then
-        for _, object in ipairs(platform:GetDescendants()) do
-            if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+    local function addTextObjects(root)
+        if not root then return end
+        if isWonderWaterTextObject(root) and not seen[root] then
+            seen[root] = true
+            objects[#objects + 1] = root
+        end
+        for _, object in ipairs(root:GetDescendants()) do
+            if isWonderWaterTextObject(object) and not seen[object] then
+                seen[object] = true
                 objects[#objects + 1] = object
             end
         end
+    end
+
+    -- PlayerGui covers ScreenGui counters. The Interaction subtree also covers
+    -- BillboardGui/SurfaceGui counters attached to the Christmas event world model.
+    addTextObjects(playerGui)
+    local interaction = workspace:FindFirstChild("Interaction")
+    if interaction then
+        addTextObjects(interaction)
     end
     return objects
 end
 
 local function readWonderWaterProgress()
-    for _, object in ipairs(getWonderWaterTextObjects()) do
+    local objects = getWonderWaterTextObjects()
+    local groups = {}
+    local groupOrder = {}
+
+    -- Progress title and fraction are sometimes separate labels. Group text by
+    -- the nearest ScreenGui, BillboardGui, or SurfaceGui instead of requiring
+    -- both strings to be siblings.
+    for _, object in ipairs(objects) do
         if object and object.Parent then
-            local labelText = tostring(object.Text or "")
-            if labelText:lower():find("christmas plants", 1, true) then
-                local combined = labelText
-                for _, sibling in ipairs(object.Parent:GetChildren()) do
-                    if sibling:IsA("TextLabel") or sibling:IsA("TextButton") or sibling:IsA("TextBox") then
-                        combined ..= " " .. tostring(sibling.Text or "")
+            local root = object
+            local ancestor = object.Parent
+            while ancestor and ancestor ~= playerGui and ancestor ~= workspace do
+                if ancestor:IsA("ScreenGui")
+                    or ancestor:IsA("BillboardGui")
+                    or ancestor:IsA("SurfaceGui") then
+                    root = ancestor
+                    break
+                end
+                root = ancestor
+                ancestor = ancestor.Parent
+            end
+
+            if not groups[root] then
+                groups[root] = {}
+                groupOrder[#groupOrder + 1] = root
+            end
+            groups[root][#groups[root] + 1] = tostring(object.Text or "")
+        end
+    end
+
+    for _, root in ipairs(groupOrder) do
+        local combined = table.concat(groups[root], " ")
+        if combined:lower():find("christmas plants", 1, true) then
+            local current, required = combined:match("(%d[%d,]*)%s*/%s*(%d[%d,]*)")
+            current = tonumber(current and current:gsub(",", ""))
+            required = tonumber(required and required:gsub(",", ""))
+            if current and required and required > 0 and current <= required then
+                return {current = current, required = required}
+            end
+        end
+    end
+
+    -- Fallback: check the title label and nearby ancestor text in case the
+    -- counter is not nested under a standard Roblox GUI container.
+    for _, object in ipairs(objects) do
+        if object and object.Parent
+            and tostring(object.Text or ""):lower():find("christmas plants", 1, true) then
+            local node = object.Parent
+            for _ = 1, 3 do
+                if not node then break end
+                local nearby = {}
+                for _, child in ipairs(node:GetDescendants()) do
+                    if isWonderWaterTextObject(child) then
+                        nearby[#nearby + 1] = tostring(child.Text or "")
                     end
                 end
+                local combined = table.concat(nearby, " ")
                 local current, required = combined:match("(%d[%d,]*)%s*/%s*(%d[%d,]*)")
                 current = tonumber(current and current:gsub(",", ""))
                 required = tonumber(required and required:gsub(",", ""))
                 if current and required and required > 0 and current <= required then
                     return {current = current, required = required}
                 end
+                node = node.Parent
             end
         end
     end
