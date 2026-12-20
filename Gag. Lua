@@ -572,7 +572,7 @@ local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 -- ELFR﻿ED: keep this section intentionally minimal.
 section("ELFRED")
 local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | Waiting", 26)
-addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Scans for ripe Christmas crops on your own farm every second.")
+addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Continuously scans your own farm for ripe Christmas crops.")
 addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits eligible Christmas crops every 10 seconds.")
 local elfredCollectStatus = hint("ELFRED AUTO COLLECT | OFF | Waiting for first scan", 42)
 local elfredCopyReportButton = button(content, "COPY ELFRED REPORT", UDim2.fromOffset(0, 0), UDim2.new(1, -5, 0, 28), colors.tile)
@@ -590,6 +590,7 @@ connect(elfredCopyReportButton.MouseButton1Click, function()
         "Auto Submit: " .. (state.switches.elfredAutoSubmit and "ON" or "OFF"),
         "Inventory: " .. inventoryText,
         "Elfred scan count: " .. tostring(state.elfredScanCount or 0),
+        "Elfred scan interval: 0.20s | retry window: 0.75s | request gap: 0.08s",
         "Last collector diagnostic: " .. tostring(state.elfredDiagnostic or "Waiting for first scan"),
         "Last general status: " .. tostring(state.lastLog or "None"),
         "Fruit requests total: " .. tostring(state.fruitRequests or 0),
@@ -2868,14 +2869,17 @@ local function isElfredChristmasCrop(plant)
     return aliases[normalized] == true
 end
 
--- Track each fruit's growth cycle rather than permanently caching the plant.
--- The same plant can therefore be collected again after DoneGrowTime changes.
+-- Track each fruit's growth cycle, but use only a short retry guard. A request
+-- that did not remove the crop should be retried quickly instead of waiting
+-- several seconds while the same ripe crop remains available.
 local elfredFruitAttempts = setmetatable({}, {__mode = "k"})
 local elfredFallbackAttempts = setmetatable({}, {__mode = "k"})
 local elfredPromptAttempts = setmetatable({}, {__mode = "k"})
-local ELFRED_FRUIT_RETRY_SECONDS = 8
-local ELFRED_FALLBACK_RETRY_SECONDS = 4
-local ELFRED_PROMPT_RETRY_SECONDS = 4
+local ELFRED_SCAN_INTERVAL = 0.20
+local ELFRED_FRUIT_RETRY_SECONDS = 0.75
+local ELFRED_FALLBACK_RETRY_SECONDS = 0.75
+local ELFRED_PROMPT_RETRY_SECONDS = 0.75
+local ELFRED_REQUEST_GAP = 0.08
 
 local function getElfredFreshRipeFruits(plant, serverTime, now)
     local fruitsFolder = plant and plant:FindFirstChild("Fruits")
@@ -2905,7 +2909,7 @@ local function getElfredFreshRipeFruits(plant, serverTime, now)
 end
 
 local function collectElfredChristmasCrops(now)
-    if now - (state.lastElfredChristmasCollect or 0) < 1 then return end
+    if now - (state.lastElfredChristmasCollect or 0) < ELFRED_SCAN_INTERVAL then return end
     state.lastElfredChristmasCollect = now
     state.elfredScanCount = (state.elfredScanCount or 0) + 1
     state.elfredDiagnostic = "Elfred scan #" .. state.elfredScanCount
@@ -3056,7 +3060,7 @@ local function collectElfredChristmasCrops(now)
             state.lastLog = "Elfred collect failed for " .. tostring(entry.target.Name)
                 .. ": " .. tostring(err)
         end
-        task.wait(0.15)
+        task.wait(ELFRED_REQUEST_GAP)
     end
 
     local inventoryText = state.inventoryKnown
@@ -3089,7 +3093,7 @@ task.spawn(function()
                 end
             end
         end
-        task.wait(1)
+        task.wait(ELFRED_SCAN_INTERVAL)
     end
 end)
 
