@@ -574,9 +574,8 @@ connect(elfredCopyReportButton.MouseButton1Click, function()
         "Last collector diagnostic: " .. tostring(state.elfredDiagnostic or "Waiting for first scan"),
         "Last general status: " .. tostring(state.lastLog or "None"),
         "Fruit requests total: " .. tostring(state.fruitRequests or 0),
-        "Submit attempts: " .. tostring(elfredSubmitAttempts or 0),
         "================================================"
-    }, "\\n")
+    }, "\n")
     local copied = false
     for _, name in ipairs({"setclipboard", "toclipboard"}) do
         local fn = env[name]
@@ -3563,7 +3562,7 @@ task.spawn(function()
             elfredCollectStatus.Text = "ELFRED AUTO COLLECT | "
                 .. (state.switches.elfredChristmasCollect and "ON" or "OFF")
                 .. " | Inventory: " .. inventoryText
-                .. "\\n" .. tostring(state.elfredDiagnostic or "Waiting for first scan")
+                .. "\n" .. tostring(state.elfredDiagnostic or "Waiting for first scan")
         end
         task.wait(1)
     end
