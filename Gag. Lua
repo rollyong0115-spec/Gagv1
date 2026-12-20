@@ -850,6 +850,7 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "========== CANDY CANE CHASE REPORT ==========",
         "Time: " .. os.date("%Y-%m-%d %H:%M:%S"),
         "Monitor: " .. (state.switches.candyCaneMonitor and "ON" or "OFF"),
+        "Auto Walk Toggle: " .. (state.switches.autoCandyCaneChase and "ON" or "OFF"),
         "Rain Active: " .. tostring(candyCaneData.active),
         "Rain ID: " .. tostring(candyCaneData.rainId),
         "Candy Canes: " .. tostring(candyCaneData.candyCanes),
@@ -1136,6 +1137,26 @@ local function startCandyCaneCollector()
     end)
 end
 state.candyCaneStart = startCandyCaneCollector
+
+-- Retry startup while Auto Walk is enabled. This covers the case where the
+-- toggle was enabled before the DataStream rain state became available.
+task.spawn(function()
+    while state.alive and gui.Parent do
+        if state.switches.autoCandyCaneChase then
+            if candyCaneData.active and not candyCaneRuntime.collecting then
+                local ok, err = pcall(startCandyCaneCollector)
+                if not ok then
+                    candyCaneRuntime.diagnostic = "Auto Walk startup error: " .. tostring(err)
+                    updateCandyCaneChaseStatus()
+                end
+            elseif not candyCaneData.active and not candyCaneRuntime.collecting then
+                candyCaneRuntime.diagnostic = "Auto Walk ON | waiting for active rain data."
+                updateCandyCaneChaseStatus()
+            end
+        end
+        task.wait(1)
+    end
+end)
 
 local function claimCandyCaneReward()
     if candyCaneRuntime.claimBusy then return end
