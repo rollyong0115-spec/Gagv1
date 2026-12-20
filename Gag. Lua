@@ -650,7 +650,7 @@ do
 -- The manual reward button remains separate from the walking worker.
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
-addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks across the live CandyCanes model points during a rain; no blind index requests.")
+addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Waits for the live rain (about every 30 minutes), walks pickup points, and confirms each pickup through RainCollected.")
 addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Teleports to cane candidates and checks the server RainCollected counter after each stop.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
 
@@ -1175,7 +1175,8 @@ local function startCandyCaneCollector()
                 local nextTarget = nil
                 local nextDistance = math.huge
                 for _, target in ipairs(targets) do
-                    if not candyCaneRuntime.visitedTargets[target.key] then
+                    local attempts = tonumber(candyCaneRuntime.visitedTargets[target.key]) or 0
+                    if attempts < 2 then
                         local distance = (root.Position - target.position).Magnitude
                         if distance < nextDistance then
                             nextDistance = distance
@@ -1187,22 +1188,49 @@ local function startCandyCaneCollector()
                 if nextTarget then
                     candyCaneRuntime.currentTarget = nextTarget.name
                         .. " @ " .. nextTarget.key
-                    candyCaneRuntime.diagnostic = "Walking to cane model point."
+                    candyCaneRuntime.diagnostic = "Walking to pickup point; waiting for server confirmation."
                     updateCandyCaneChaseStatus()
+                    local progressBefore = tonumber(candyCaneData.rainCollected)
                     local reached, reason = moveCandyCaneCharacter(
                         humanoid, root, nextTarget.position, generation
                     )
                     if generation ~= candyCaneRuntime.movementGeneration then
                         break
                     end
-                    candyCaneRuntime.visitedTargets[nextTarget.key] = true
-                    if reached then
+
+                    local progressAfter = tonumber(candyCaneData.rainCollected)
+                    if reached and progressBefore ~= nil then
+                        local confirmDeadline = os.clock() + 1.8
+                        while os.clock() < confirmDeadline do
+                            if generation ~= candyCaneRuntime.movementGeneration
+                                or not state.switches.autoCandyCaneChase
+                                or not candyCaneData.active then
+                                break
+                            end
+                            progressAfter = tonumber(candyCaneData.rainCollected)
+                            if progressAfter and progressAfter > progressBefore then break end
+                            task.wait(0.1)
+                        end
+                    end
+
+                    if progressBefore ~= nil and progressAfter ~= nil
+                        and progressAfter > progressBefore then
+                        candyCaneRuntime.visitedTargets[nextTarget.key] = 99
                         candyCaneRuntime.targetsReached += 1
-                        candyCaneRuntime.diagnostic = "Reached " .. nextTarget.name
+                        candyCaneRuntime.diagnostic = "Server confirmed pickup | RainCollected "
+                            .. tostring(progressBefore) .. " -> " .. tostring(progressAfter)
                     else
-                        candyCaneRuntime.targetsSkipped += 1
-                        candyCaneRuntime.diagnostic = "Skipped " .. nextTarget.name
-                            .. " | " .. tostring(reason)
+                        local attempts = (tonumber(candyCaneRuntime.visitedTargets[nextTarget.key]) or 0) + 1
+                        candyCaneRuntime.visitedTargets[nextTarget.key] = attempts
+                        if attempts >= 2 then
+                            candyCaneRuntime.targetsSkipped += 1
+                            candyCaneRuntime.diagnostic = "Unconfirmed after 2 visits: "
+                                .. nextTarget.name .. " | " .. tostring(reason)
+                        else
+                            candyCaneRuntime.diagnostic = reached
+                                and "Reached point but server did not confirm pickup; will retry once."
+                                or "Could not reach point; will retry once | " .. tostring(reason)
+                        end
                     end
                     updateCandyCaneChaseStatus()
                 else
@@ -1837,9 +1865,9 @@ if candyCaneNotification and candyCaneNotification:IsA("RemoteEvent") then
     end)
 end
 
--- Character walking uses the live CandyCaneChaseModel/CandyCanes parts. The
--- captured Collect remote is deliberately not fired blindly; game touch logic
--- and DataStream are used to observe actual collection progress.
+-- Character walking uses live CandyCaneChaseModel/CandyCanes points. Each visit
+-- is counted only when DataStream confirms RainCollected increased. Unconfirmed
+-- points are retried once; the captured Collect remote is never fired blindly.
 
 updateCandyCaneMonitorStatus()
 updateCandyCaneChaseStatus("OFF")
