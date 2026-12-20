@@ -555,12 +555,12 @@ local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 -- ELFR﻿ED: keep this section intentionally minimal.
 section("ELFRED")
 local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | Waiting", 26)
-addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Collects ripe Christmas crop plants on your own farm every 3 seconds.")
-addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits eligible Christmas crops every 3 seconds.")
+addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Scans for ripe Christmas crops on your own farm every 3 seconds.")
+addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits eligible Christmas crops every 10 seconds.")
 
 local wonderWaterMonitorLastUpdate = 0
 local readWonderWaterProgress
-local ELfred_SUBMIT_COOLDOWN = 3
+local ELfred_SUBMIT_COOLDOWN = 10
 local elfredLastSubmitAt = -ELfred_SUBMIT_COOLDOWN
 local elfredSubmitAttempts = 0
 local elfredLastBefore = nil
@@ -893,7 +893,7 @@ local function updateWonderWaterMonitor(now)
 end
 
 -- Elfred submission worker. Uses only the confirmed ChristmasTree_SubmitAll
--- RemoteEvent, sends no arguments, and spaces requests by 15 seconds.
+-- RemoteEvent, sends no arguments, and spaces requests by 10 seconds.
 -- Each attempt is recorded and the visible progress is sampled for the report.
 task.spawn(function()
     while state.alive and gui.Parent do
