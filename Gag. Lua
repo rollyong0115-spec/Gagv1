@@ -420,6 +420,7 @@ local wonderWaterMonitorStatus
 local wonderWaterTestStatus
 local getPlayerGuiTextObjects
 local updateElfredReport
+local updateCandyCaneMonitorStatus
 
 local function addToggle(key, title, description, parent)
     local row = make("Frame", {
@@ -484,6 +485,8 @@ local function addToggle(key, title, description, parent)
             wonderWaterTestStatus.Text = state.switches[key]
                 and "WONDER WATER TEST | SIMULATION ONLY | Waiting for progress..."
                 or "WONDER WATER TEST | OFF"
+        elseif key == "candyCaneMonitor" and updateCandyCaneMonitorStatus then
+            updateCandyCaneMonitorStatus()
         end
 
         if key == "anubis" and state.switches[key] then
@@ -573,6 +576,217 @@ addToggle("jingleFirework", "Christmas Firework", "Jingle Bells Shop | stock-tri
 addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+
+-- Candy Cane Chase research monitor. Read-only: no movement, Collect, or Claim calls.
+section("CANDY CANE CHASE | RESEARCH")
+addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
+local candyCaneData = {
+    active = false,
+    rainId = "Unknown",
+    candyCanes = "Unknown",
+    rainCollected = "Unknown",
+    rewardsClaimed = "Unknown",
+    lastEffect = "Waiting for Effect event",
+    lastNotification = "None",
+    lastWorldScan = "Not scanned",
+    worldCandidates = {},
+}
+local candyCaneStatus = hint("CANDY CANE CHASE | Monitor OFF | Waiting for event data.", 70)
+local candyCaneWorldStatus = hint("WORLD SCAN | Not scanned. Scan during a Candy Cane rain.", 34)
+
+updateCandyCaneMonitorStatus = function()
+    local monitorState = state.switches.candyCaneMonitor and "ON" or "OFF"
+    local rainState = candyCaneData.active and "ACTIVE" or "INACTIVE / UNKNOWN"
+    candyCaneStatus.Text = "CANDY CANE CHASE | Monitor " .. monitorState
+        .. " | Rain: " .. rainState
+        .. "\nRain ID: " .. tostring(candyCaneData.rainId)
+        .. "\nCandy Canes: " .. tostring(candyCaneData.candyCanes)
+        .. " | Rain Collected: " .. tostring(candyCaneData.rainCollected)
+        .. " | Rewards Claimed: " .. tostring(candyCaneData.rewardsClaimed)
+        .. "\nLast effect: " .. tostring(candyCaneData.lastEffect)
+        .. " | Notice: " .. tostring(candyCaneData.lastNotification)
+end
+
+local function candyCaneObjectPath(object)
+    local parts = {}
+    local node = object
+    for _ = 1, 12 do
+        if not node then break end
+        table.insert(parts, 1, node.Name)
+        node = node.Parent
+    end
+    return table.concat(parts, "/")
+end
+
+local function scanCandyCaneWorldObjects()
+    local lines = {
+        "========== CANDY CANE CHASE WORLD SCAN ==========",
+        "Time: " .. os.date("%Y-%m-%d %H:%M:%S"),
+        "Mode: READ-ONLY | No movement or remote calls",
+        "Rain ID: " .. tostring(candyCaneData.rainId),
+        "Candy Canes: " .. tostring(candyCaneData.candyCanes),
+        "Rain Collected: " .. tostring(candyCaneData.rainCollected),
+        "",
+        "=== OBJECTS WITH CANDY/CANE IN NAME ===",
+    }
+    candyCaneData.worldCandidates = {}
+    local checked = 0
+    local scanOK, scanError = pcall(function()
+        local world = game:GetService("Workspace")
+        for _, object in ipairs(world:GetDescendants()) do
+            checked += 1
+            local lowerName = string.lower(object.Name)
+            if (object:IsA("BasePart") or object:IsA("Model"))
+                and (lowerName:find("candy", 1, true) or lowerName:find("cane", 1, true)) then
+                local positionText = "unavailable"
+                pcall(function()
+                    local position = object:IsA("BasePart")
+                        and object.Position
+                        or object:GetPivot().Position
+                    positionText = string.format("%.1f, %.1f, %.1f", position.X, position.Y, position.Z)
+                end)
+                local entry = candyCaneObjectPath(object)
+                    .. " | " .. object.ClassName
+                    .. " | Position: " .. positionText
+                table.insert(candyCaneData.worldCandidates, entry)
+                if #candyCaneData.worldCandidates >= 100 then
+                    table.insert(candyCaneData.worldCandidates, "[Listing capped at 100 candidates.]")
+                    break
+                end
+            end
+        end
+    end)
+    candyCaneData.lastWorldScan = os.date("%H:%M:%S")
+    if not scanOK then
+        candyCaneWorldStatus.Text = "WORLD SCAN | Error: " .. tostring(scanError)
+        table.insert(lines, "Scan failed: " .. tostring(scanError))
+    else
+        table.insert(lines, "Workspace descendants checked: " .. tostring(checked))
+        if #candyCaneData.worldCandidates == 0 then
+            table.insert(lines, "No BasePart/Model name containing Candy or Cane was found.")
+            table.insert(lines, "The game may use generic instance names; no name match is not proof no collectibles exist.")
+        else
+            for _, entry in ipairs(candyCaneData.worldCandidates) do
+                table.insert(lines, entry)
+            end
+        end
+        candyCaneWorldStatus.Text = "WORLD SCAN | " .. tostring(#candyCaneData.worldCandidates)
+            .. " candidate(s) | " .. candyCaneData.lastWorldScan
+    end
+    table.insert(lines, "")
+    table.insert(lines, "Last Effect: " .. tostring(candyCaneData.lastEffect))
+    table.insert(lines, "Last Notification: " .. tostring(candyCaneData.lastNotification))
+    table.insert(lines, "================================================")
+    candyCaneData.worldReport = table.concat(lines, "\n")
+    print(candyCaneData.worldReport)
+    return candyCaneData.worldReport
+end
+
+local candyCaneControls = make("Frame", {
+    Size = UDim2.new(1, -5, 0, 32),
+    BackgroundTransparency = 1,
+}, content)
+local candyCaneScanButton = button(candyCaneControls, "SCAN WORLD", UDim2.fromOffset(0, 0), UDim2.new(0.5, -4, 1, 0), colors.tile)
+local candyCaneCopyButton = button(candyCaneControls, "COPY REPORT", UDim2.new(0.5, 0, 0, 0), UDim2.new(0.5, -1, 1, 0), colors.tile)
+
+connect(candyCaneScanButton.MouseButton1Click, function()
+    scanCandyCaneWorldObjects()
+    updateCandyCaneMonitorStatus()
+end)
+
+connect(candyCaneCopyButton.MouseButton1Click, function()
+    local lines = {
+        "========== CANDY CANE CHASE REPORT ==========",
+        "Time: " .. os.date("%Y-%m-%d %H:%M:%S"),
+        "Monitor: " .. (state.switches.candyCaneMonitor and "ON" or "OFF"),
+        "Rain Active: " .. tostring(candyCaneData.active),
+        "Rain ID: " .. tostring(candyCaneData.rainId),
+        "Candy Canes: " .. tostring(candyCaneData.candyCanes),
+        "Rain Collected: " .. tostring(candyCaneData.rainCollected),
+        "Rewards Claimed: " .. tostring(candyCaneData.rewardsClaimed),
+        "Last Effect: " .. tostring(candyCaneData.lastEffect),
+        "Last Notification: " .. tostring(candyCaneData.lastNotification),
+        "Last World Scan: " .. tostring(candyCaneData.lastWorldScan),
+        "",
+        tostring(candyCaneData.worldReport or "Run SCAN WORLD to include object candidates."),
+        "=============================================",
+    }
+    local report = table.concat(lines, "\n")
+    local copied = false
+    for _, name in ipairs({"setclipboard", "toclipboard"}) do
+        local fn = env[name]
+        if type(fn) == "function" then
+            local ok = pcall(fn, report)
+            if ok then copied = true break end
+        end
+    end
+    candyCaneCopyButton.Text = copied and "COPIED" or "REPORT PRINTED"
+    if not copied then print(report) end
+end)
+
+local candyCaneEffect = findRemote("Events/Christmas2026Event/CandyCaneChase/Effect")
+if candyCaneEffect and candyCaneEffect:IsA("RemoteEvent") then
+    connect(candyCaneEffect.OnClientEvent, function(effectName, details)
+        effectName = tostring(effectName or "Unknown")
+        candyCaneData.lastEffect = effectName
+        if effectName == "RainStarted" then
+            candyCaneData.active = true
+            if type(details) == "table" and details.Id ~= nil then
+                candyCaneData.rainId = tostring(details.Id)
+            end
+        elseif effectName == "Rewarded" then
+            candyCaneData.active = false
+        end
+        updateCandyCaneMonitorStatus()
+    end)
+else
+    candyCaneData.lastEffect = "Effect RemoteEvent not found"
+end
+
+local candyCaneDataStream = events:FindFirstChild("DataStream")
+if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
+    connect(candyCaneDataStream.OnClientEvent, function(action, schema, updates)
+        if action ~= "UpdateData" or type(updates) ~= "table" then return end
+        local changed = false
+        for _, update in ipairs(updates) do
+            if type(update) == "table" then
+                local key = tostring(update[1] or "")
+                local value = update[2]
+                if key == "ROOT/Christmas2026Event/CandyCaneChase/CandyCanes" then
+                    candyCaneData.candyCanes = tostring(value)
+                    changed = true
+                elseif key == "ROOT/Christmas2026Event/CandyCaneChase/RainCollected" then
+                    candyCaneData.rainCollected = tostring(value)
+                    changed = true
+                elseif key == "ROOT/Christmas2026Event/CandyCaneChase/RainId" then
+                    candyCaneData.rainId = tostring(value)
+                    changed = true
+                elseif key == "ROOT/Christmas2026Event/CandyCaneChase/RewardsClaimed" then
+                    candyCaneData.rewardsClaimed = tostring(value)
+                    changed = true
+                end
+            end
+        end
+        if changed then updateCandyCaneMonitorStatus() end
+    end)
+end
+
+local candyCaneNotification = events:FindFirstChild("Notification")
+if candyCaneNotification and candyCaneNotification:IsA("RemoteEvent") then
+    connect(candyCaneNotification.OnClientEvent, function(message)
+        local plain = tostring(message or ""):gsub("<[^>]+>", "")
+        candyCaneData.lastNotification = plain
+        local lower = string.lower(plain)
+        if lower:find("raining candy canes", 1, true) then
+            candyCaneData.active = true
+        elseif lower:find("stopped falling", 1, true) then
+            candyCaneData.active = false
+        end
+        updateCandyCaneMonitorStatus()
+    end)
+end
+
+updateCandyCaneMonitorStatus()
 section("TINSEL THE ELF")
 addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Keeps collecting ripe crops after gift submission; pauses when your backpack is full.")
 addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 1 minute while enabled.")
