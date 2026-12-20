@@ -408,6 +408,7 @@ end
 local wonderWaterMonitorStatus
 local wonderWaterTestStatus
 local getPlayerGuiTextObjects
+local updateElfredReport
 
 local function addToggle(key, title, description, parent)
     local row = make("Frame", {
@@ -567,7 +568,7 @@ local elfredLastAfter = nil
 local elfredLastResult = "No request sent"
 local elfredLastSubmitAtText = "Never"
 
-local function updateElfredReport()
+updateElfredReport = function()
     local progress = readWonderWaterProgress()
     local progressText = progress
         and string.format("%d/%d", progress.current, progress.required)
