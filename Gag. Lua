@@ -2745,9 +2745,13 @@ local function isElfredChristmasCrop(plant)
     if not plant then return false end
     local name = tostring(plant.Name or "")
     if ELFRED_CHRISTMAS_CROP_NAMES[name] then return true end
-    -- Some live models omit the "Festive " prefix even when planted from the
-    -- event seed. Only match names from the explicit event crop allowlist.
-    local withoutPrefix = name:gsub("^Festive%s+", "")
+
+    -- Some live instances omit or duplicate the event prefix. Normalize all
+    -- leading "Festive " prefixes, then compare only against known event crops.
+    local normalized = name
+    while normalized:sub(1, 8) == "Festive " do
+        normalized = normalized:sub(9)
+    end
     local aliases = {
         ["Carrot"] = true,
         ["Santa's Boot"] = true,
@@ -2765,7 +2769,7 @@ local function isElfredChristmasCrop(plant)
         ["Holly Blossom"] = true,
         ["Peppermint Delight"] = true,
     }
-    return aliases[withoutPrefix] == true
+    return aliases[normalized] == true
 end
 
 -- Per-instance cooldown, not a permanent collected cache. Some event crop
@@ -2775,7 +2779,7 @@ local elfredLastAttemptByInstance = setmetatable({}, {__mode = "k"})
 local ELFRED_INSTANCE_RETRY = 8
 
 local function collectElfredChristmasCrops(now)
-    if now - (state.lastElfredChristmasCollect or 0) < 3 then return end
+    if now - (state.lastElfredChristmasCollect or 0) < 1 then return end
     state.lastElfredChristmasCollect = now
     if not canCollect() then return end
 
@@ -2792,7 +2796,9 @@ local function collectElfredChristmasCrops(now)
     local nilScanAvailable = false
 
     local function addCandidate(crop)
-        if not crop or not crop:IsA("Model") then return end
+        -- Cobalt only confirms an Instance selected by Name + DebugId; it does
+        -- not confirm a Model class. Accept the matching instance as captured.
+        if typeof(crop) ~= "Instance" then return end
         if not isElfredChristmasCrop(crop) or seen[crop] then return end
         local lastAttempt = elfredLastAttemptByInstance[crop] or -math.huge
         if now - lastAttempt < ELFRED_INSTANCE_RETRY then return end
@@ -2816,7 +2822,7 @@ local function collectElfredChristmasCrops(now)
                     promptCount += 1
                     local node = prompt.Parent
                     while node and node ~= plants do
-                        if node:IsA("Model") and isElfredChristmasCrop(node) then
+                        if isElfredChristmasCrop(node) then
                             addCandidate(node)
                             break
                         end
@@ -2835,7 +2841,7 @@ local function collectElfredChristmasCrops(now)
         if ok and type(objects) == "table" then
             nilScanAvailable = true
             for _, object in ipairs(objects) do
-                if object and object:IsA("Model") and isElfredChristmasCrop(object) then
+                if typeof(object) == "Instance" and isElfredChristmasCrop(object) then
                     nilMatchCount += 1
                     addCandidate(object)
                 end
@@ -2845,7 +2851,7 @@ local function collectElfredChristmasCrops(now)
 
     if #candidates == 0 then
         state.lastLog = "Elfred scan | prompts: " .. promptCount
-            .. " | matching nil Models: " .. nilMatchCount
+            .. " | matching nil instances: " .. nilMatchCount
             .. " | targets ready: 0"
             .. (nilScanAvailable and "" or " | getnilinstances unavailable")
         return
@@ -2874,7 +2880,7 @@ local function collectElfredChristmasCrops(now)
     end
 
     state.lastLog = "Elfred collect | sent " .. sent .. "/" .. #candidates
-        .. " | prompts: " .. promptCount .. " | nil Models: " .. nilMatchCount
+        .. " | prompts: " .. promptCount .. " | nil instances: " .. nilMatchCount
         .. (failed > 0 and (" | failed: " .. failed) or "")
 end
 
