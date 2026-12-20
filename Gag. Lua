@@ -845,65 +845,75 @@ local function readVisibleWonderWaterCount()
 end
 
 local function readWonderWaterInventory()
-    -- Read-only farm scan, using the same Plants_Physical structure already
-    -- used by the Tinsel collector. This does NOT reuse Tinsel eligibility
-    -- rules and does NOT collect or submit anything for either event.
-    local farms = workspace:FindFirstChild("Farm")
-    local plants
-    if farms then
-        for _, farm in ipairs(farms:GetChildren()) do
-            local important = farm:FindFirstChild("Important")
-            local data = important and important:FindFirstChild("Data")
-            local owner = data and data:FindFirstChild("Owner")
-            if owner and tostring(owner.Value) == player.Name then
-                plants = important and important:FindFirstChild("Plants_Physical")
-                if plants then break end
-            end
-        end
-        if not plants then
-            local capturedFarm = farms:FindFirstChild("Farm")
-            local important = capturedFarm and capturedFarm:FindFirstChild("Important")
-            plants = important and important:FindFirstChild("Plants_Physical")
-        end
-    end
-
-    if not plants then
-        return 0, 0, 0, "Farm Plants_Physical folder not found"
-    end
-
-    local plantCount, fruitCount, ripeCount = 0, 0, 0
+    -- READ-ONLY inventory inspection for Wonder Water.
+    -- Harvested fruits are held in the player's Backpack/Character, not
+    -- represented by the planted Models_Physical farm scan used by Tinsel.
+    -- This function only reads direct inventory children and their attributes;
+    -- it never collects, equips, submits, or invokes a game remote.
+    local backpack = player:FindFirstChildOfClass("Backpack")
+    local character = player.Character
+    local totalItems, candidateItems = 0, 0
     local names = {}
-    local serverTime = workspace:GetServerTimeNow()
-    for _, plant in ipairs(plants:GetChildren()) do
-        if plant:IsA("Model") then
-            plantCount += 1
-            local fruits = plant:FindFirstChild("Fruits")
-            if fruits then
-                for _, fruit in ipairs(fruits:GetChildren()) do
-                    if fruit:IsA("Model") then
-                        fruitCount += 1
-                        local growTime = fruit:GetAttribute("DoneGrowTime")
-                        local weight = fruit:FindFirstChild("Weight")
-                        if type(growTime) == "number" and growTime <= serverTime
-                            and weight and weight:IsA("NumberValue") and weight.Value > 0 then
-                            ripeCount += 1
-                        end
-                    end
+    local mutationWords = {
+        "christmas", "festive", "chilled", "frozen", "subzero", "glacial",
+        "arctic", "snowy", "peppermint", "ornamented", "eggnog",
+        "blizzard", "permafrost"
+    }
+
+    local function inspectContainer(container, containerLabel)
+        if not container then return end
+        for _, item in ipairs(container:GetChildren()) do
+            totalItems += 1
+            local details = {tostring(item.Name)}
+            local searchable = tostring(item.Name):lower()
+
+            local attributes = {}
+            pcall(function() attributes = item:GetAttributes() end)
+            for key, value in pairs(attributes) do
+                local entry = tostring(key) .. "=" .. tostring(value)
+                details[#details + 1] = entry
+                searchable ..= " " .. entry:lower()
+            end
+
+            -- Include a small sample of child Value objects; some inventory
+            -- representations expose mutation/variant metadata this way.
+            local valueSamples = 0
+            for _, child in ipairs(item:GetChildren()) do
+                if child:IsA("StringValue") or child:IsA("BoolValue")
+                    or child:IsA("NumberValue") or child:IsA("IntValue") then
+                    local entry = child.Name .. "=" .. tostring(child.Value)
+                    details[#details + 1] = entry
+                    searchable ..= " " .. entry:lower()
+                    valueSamples += 1
+                    if valueSamples >= 8 then break end
                 end
             end
-            if #names < 30 then
-                local fruitTotal = fruits and #fruits:GetChildren() or 0
-                names[#names + 1] = string.format("%s [fruit entries: %d]",
-                    tostring(plant.Name), fruitTotal)
+
+            local looksEligible = false
+            for _, word in ipairs(mutationWords) do
+                if searchable:find(word, 1, true) then
+                    looksEligible = true
+                    break
+                end
+            end
+            if looksEligible then candidateItems += 1 end
+
+            if #names < 45 then
+                names[#names + 1] = string.format("%s/%s{%s}",
+                    containerLabel, tostring(item.Name),
+                    #details > 1 and table.concat(details, ", ") or "no visible attributes")
             end
         end
     end
 
-    local nameReport = #names > 0 and table.concat(names, " | ") or "No plant Models found"
-    if plantCount > #names then
-        nameReport ..= string.format(" | ... plus %d more plants", plantCount - #names)
+    inspectContainer(backpack, "Backpack")
+    inspectContainer(character, "Character")
+
+    local nameReport = #names > 0 and table.concat(names, " | ") or "No direct Backpack/Character items found"
+    if totalItems > #names then
+        nameReport ..= string.format(" | ... plus %d more items", totalItems - #names)
     end
-    return plantCount, fruitCount, ripeCount, nameReport
+    return totalItems, candidateItems, nameReport
 end
 
 local function readWonderWaterPrompt()
@@ -939,7 +949,7 @@ local function updateWonderWaterMonitor(now)
 
     local progress = readWonderWaterProgress()
     local rewardCount, rewardText = readVisibleWonderWaterCount()
-    local plantTotal, fruitTotal, ripeTotal, plantNames = readWonderWaterInventory()
+    local inventoryTotal, candidateTotal, inventoryNames = readWonderWaterInventory()
     local progressText = progress
         and string.format("%d/%d", progress.current, progress.required)
         or "not visible"
@@ -948,17 +958,17 @@ local function updateWonderWaterMonitor(now)
     local promptStatus = readWonderWaterPrompt()
     local testStatusText = tostring(wonderWaterTestStatus and wonderWaterTestStatus.Text or "test mode off")
     local report = string.format(
-        "WONDER WATER FULL DIAGNOSTICS\\nTree progress: %s\\nFarm plant Models: %d\\nFruit Models: %d\\nRipe fruit Models: %d\\nFarm plant names: %s\\nSubmission prompt: %s\\nVisible Wonder Water: %s\\nSimulation: %s\\nMode: READ-ONLY | No submission request sent",
-        progressText, plantTotal, fruitTotal, ripeTotal, plantNames, promptStatus, rewardStatus, testStatusText
+        "WONDER WATER FULL DIAGNOSTICS\\nTree progress: %s\\nBackpack + Character items: %d\\nPotential Christmas/mutation matches: %d\\nInventory item sample: %s\\nSubmission prompt: %s\\nVisible Wonder Water: %s\\nSimulation: %s\\nMode: READ-ONLY | No submission request sent",
+        progressText, inventoryTotal, candidateTotal, inventoryNames, promptStatus, rewardStatus, testStatusText
     )
     wonderWaterDiagnosticReport = report
     wonderWaterDiagnosticBox.Text = report
     wonderWaterTestCopyBox.Text = report
     wonderWaterMonitorStatus.Text = string.format(
-        "WONDER WATER | %s | %d farm plants | %d ripe fruits | Prompt: %s",
+        "WONDER WATER | %s | %d inventory items | %d potential Christmas matches | Prompt: %s",
         progress and "COUNTER FOUND" or "COUNTER NOT FOUND",
-        plantTotal,
-        ripeTotal,
+        inventoryTotal,
+        candidateTotal,
         promptStatus
     )
 end
