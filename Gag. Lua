@@ -637,7 +637,7 @@ local wonderWaterCopyRow = make("Frame", {
 }, content)
 local wonderWaterCopyButton = button(
     wonderWaterCopyRow,
-    "COPY WONDER WATER STATUS",
+    "COPY FULL WONDER WATER REPORT",
     UDim2.fromOffset(0, 0),
     UDim2.new(1, 0, 1, 0),
     colors.tile
@@ -648,7 +648,7 @@ connect(wonderWaterTestStatus:GetPropertyChangedSignal("Text"), function()
     end
 end)
 connect(wonderWaterCopyButton.MouseButton1Click, function()
-    local report = tostring(wonderWaterTestStatus.Text or "")
+    local report = tostring(wonderWaterDiagnosticReport or "WONDER WATER DIAGNOSTICS | Enable monitor first")
     local copied = false
     for _, name in ipairs({"setclipboard", "toclipboard"}) do
         local fn = env[name]
@@ -802,7 +802,7 @@ local function updateWonderWaterTest(now)
     local progressKey = tostring(progress.current) .. "/" .. tostring(progress.required)
     if progressKey == wonderWaterTestLastProgressKey then
         wonderWaterTestStatus.Text = string.format(
-            "WONDER WATER TEST | DUPLICATE BLOCKED | %s | Simulated attempts: %d | No request sent",
+            "SIMULATION | DUPLICATE BLOCKED | %s | Simulated attempts: %d | No request sent",
             progressKey,
             wonderWaterTestAttempts
         )
@@ -851,26 +851,25 @@ end
 local function readWonderWaterInventory()
     local backpack = player:FindFirstChildOfClass("Backpack")
     local character = player.Character
-    local names, total, matches = {}, 0, 0
-    local function scan(container)
+    local names, total = {}, 0
+    local function scan(container, containerName)
         if not container then return end
         for _, item in ipairs(container:GetChildren()) do
             if item:IsA("Tool") then
                 total += 1
-                local lowerName = item.Name:lower()
-                if lowerName:find("christmas", 1, true)
-                    or lowerName:find("plant", 1, true)
-                    or lowerName:find("wonder", 1, true)
-                    or lowerName:find("water", 1, true) then
-                    matches += 1
-                    if #names < 5 then names[#names + 1] = item.Name end
+                if #names < 30 then
+                    names[#names + 1] = containerName .. ": " .. item.Name
                 end
             end
         end
     end
-    scan(backpack)
-    scan(character)
-    return total, matches, #names > 0 and table.concat(names, ", ") or "no matching Tool names"
+    scan(backpack, "Backpack")
+    scan(character, "Equipped")
+    local nameReport = #names > 0 and table.concat(names, " | ") or "No Tool instances found"
+    if total > #names then
+        nameReport ..= string.format(" | ... plus %d more", total - #names)
+    end
+    return total, nameReport
 end
 
 local function readWonderWaterPrompt()
@@ -906,23 +905,24 @@ local function updateWonderWaterMonitor(now)
 
     local progress = readWonderWaterProgress()
     local rewardCount, rewardText = readVisibleWonderWaterCount()
-    local inventoryTotal, matchingTools, toolNames = readWonderWaterInventory()
+    local inventoryTotal, inventoryNames = readWonderWaterInventory()
     local progressText = progress
         and string.format("%d/%d", progress.current, progress.required)
         or "not visible"
     local rewardStatus = rewardCount and tostring(rewardCount)
         or (rewardText and ("count unreadable (" .. rewardText .. ")") or "not visible")
     local promptStatus = readWonderWaterPrompt()
+    local testStatusText = tostring(wonderWaterTestStatus and wonderWaterTestStatus.Text or "test mode off")
     local report = string.format(
-        "WONDER WATER DIAGNOSTICS\nTree progress: %s\nInventory tools: %d total | %d name matches\nMatching tool names: %s\nSubmission prompt: %s\nVisible Wonder Water: %s\nMode: READ-ONLY | No request sent",
-        progressText, inventoryTotal, matchingTools, toolNames, promptStatus, rewardStatus
+        "WONDER WATER FULL DIAGNOSTICS\\nTree progress: %s\\nInventory Tool count: %d\\nInventory Tool names: %s\\nSubmission prompt: %s\\nVisible Wonder Water: %s\\nSimulation: %s\\nMode: READ-ONLY | No submission request sent",
+        progressText, inventoryTotal, inventoryNames, promptStatus, rewardStatus, testStatusText
     )
     wonderWaterDiagnosticReport = report
     wonderWaterDiagnosticBox.Text = report
+    wonderWaterTestCopyBox.Text = report
     wonderWaterMonitorStatus.Text = string.format(
-        "WONDER WATER | %s | %d/%d matching tools | Prompt: %s",
+        "WONDER WATER | %s | %d inventory tools | Prompt: %s",
         progress and "COUNTER FOUND" or "COUNTER NOT FOUND",
-        matchingTools,
         inventoryTotal,
         promptStatus
     )
