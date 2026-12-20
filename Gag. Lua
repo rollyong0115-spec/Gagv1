@@ -2792,8 +2792,10 @@ local function collectElfredChristmasCrops(now)
     }
 
     local candidates, seen = {}, {}
+    state.elfredCollectedInstances = state.elfredCollectedInstances or {}
     local function addCandidate(object)
-        if object and not seen[object] and christmasCropNames[tostring(object.Name)] then
+        if object and not seen[object] and not state.elfredCollectedInstances[object]
+            and christmasCropNames[tostring(object.Name)] then
             seen[object] = true
             candidates[#candidates + 1] = object
         end
@@ -2857,6 +2859,7 @@ local function collectElfredChristmasCrops(now)
         if ok then
             sent += 1
             state.fruitRequests += 1
+            state.elfredCollectedInstances[crop] = true
         else
             failed += 1
             log("Elfred crop collect failed for " .. tostring(crop.Name) .. ": " .. tostring(err))
