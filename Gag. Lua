@@ -680,6 +680,50 @@ local function readVisibleWonderWaterCount()
     return nil, nil
 end
 
+local function readWonderWaterInventory()
+    local backpack = player:FindFirstChildOfClass("Backpack")
+    local character = player.Character
+    local names, total, matches = {}, 0, 0
+    local function scan(container)
+        if not container then return end
+        for _, item in ipairs(container:GetChildren()) do
+            if item:IsA("Tool") then
+                total += 1
+                local lowerName = item.Name:lower()
+                if lowerName:find("christmas", 1, true)
+                    or lowerName:find("plant", 1, true)
+                    or lowerName:find("wonder", 1, true)
+                    or lowerName:find("water", 1, true) then
+                    matches += 1
+                    if #names < 5 then names[#names + 1] = item.Name end
+                end
+            end
+        end
+    end
+    scan(backpack)
+    scan(character)
+    return total, matches, #names > 0 and table.concat(names, ", ") or "no matching Tool names"
+end
+
+local function readWonderWaterPrompt()
+    local interaction = workspace:FindFirstChild("Interaction")
+    local platform = interaction and interaction:FindFirstChild("Christmas2026TreePlatform")
+    if not platform then return "tree platform not found" end
+    local npc = platform:FindFirstChild("LumberjackLarry", true)
+    local pickaxe = npc and npc:FindFirstChild("Elfred Pickaxe", true)
+    local head = pickaxe and pickaxe:FindFirstChild("Head", true)
+    local promptRoot = head or npc or platform
+    for _, object in ipairs(promptRoot:GetDescendants()) do
+        if object:IsA("ProximityPrompt") then
+            return string.format("%s | %s | HoldDuration %.1fs | MaxDistance %.1f",
+                object.Enabled and "ENABLED" or "DISABLED",
+                tostring(object.ActionText ~= "" and object.ActionText or object.ObjectText),
+                object.HoldDuration, object.MaxActivationDistance)
+        end
+    end
+    return "submission ProximityPrompt not found under Larry/pickaxe"
+end
+
 local function updateWonderWaterMonitor(now)
     if not wonderWaterMonitorStatus or not wonderWaterMonitorStatus.Parent then return end
     if not state.switches.wonderWaterMonitor then
@@ -689,19 +733,19 @@ local function updateWonderWaterMonitor(now)
     if now - wonderWaterMonitorLastUpdate < 3 then return end
     wonderWaterMonitorLastUpdate = now
 
-    local submitRemote = findRemote("Christmas2026Event/ChristmasTree_SubmitAll")
-    local remoteStatus = submitRemote and submitRemote:IsA("RemoteEvent") and "FOUND" or "NOT FOUND"
     local progress = readWonderWaterProgress()
     local rewardCount, rewardText = readVisibleWonderWaterCount()
+    local inventoryTotal, matchingTools, toolNames = readWonderWaterInventory()
     local progressText = progress
-        and string.format("Christmas Plants: %d/%d", progress.current, progress.required)
-        or "Christmas Plants: not visible"
+        and string.format("Tree counter: %d/%d", progress.current, progress.required)
+        or "Tree counter: not visible"
     local rewardStatus = rewardCount and tostring(rewardCount)
         or (rewardText and "visible; count unreadable" or "not visible")
+    local promptStatus = readWonderWaterPrompt()
 
     wonderWaterMonitorStatus.Text = string.format(
-        "WONDER WATER | Tree Submit Event: %s | %s | Reward: %s | Submit manually at Lumberjack Larry",
-        remoteStatus, progressText, rewardStatus
+        "WONDER WATER DIAGNOSTICS | %s | Backpack/Character Tools: %d (%d matching) | %s | Prompt: %s | Wonder Water: %s | Tool names: %s | READ-ONLY; use the in-game prompt manually",
+        progressText, inventoryTotal, matchingTools, promptStatus, rewardStatus, toolNames
     )
 end
 
