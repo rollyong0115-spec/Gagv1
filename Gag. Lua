@@ -205,7 +205,7 @@ make("TextLabel", {
     Position = UDim2.fromOffset(16, 26),
     Size = UDim2.new(0, 70, 0, 12),
     BackgroundTransparency = 1,
-    Text = "V1.4",
+    Text = "V1.5",
     TextColor3 = colors.muted,
     Font = Enum.Font.Gotham,
     TextSize = 8,
@@ -573,6 +573,66 @@ local cosmeticsShopPanel = shopCategory("COSMETICS", false)
 hint("Cosmetics category added. Automatic purchasing will be enabled after its shop items and purchase request are confirmed by a live capture.", 42).Parent = cosmeticsShopPanel
 
 setPage("Events")
+section("EVENT SHOPS")
+local eventShopPanel = shopCategory("CHRISTMAS", false)
+-- Only the Christmas items selected by the user are exposed for auto-buy.
+addToggle("christmasNutcracker", "Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
+addToggle("christmasNorthStar", "Festive North Star", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
+addToggle("jingleSeedPack", "Festive Wrapped Seed Pack", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleOrnament", "Ornament Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleCrate", "Wrapped Crate", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleFirework", "Christmas Firework", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+
+section("TINSEL THE ELF")
+addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Keeps collecting ripe crops after gift submission; pauses when your backpack is full.")
+addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 1 minute while enabled.")
+-- Christmas plant selling is intentionally manual to protect Tinsel gift crops.
+local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
+
+-- ELFR﻿ED: keep this section intentionally minimal.
+section("ELFRED")
+local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | Waiting", 26)
+addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Continuously scans your own farm for ripe Christmas crops.")
+addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits eligible Christmas crops every 10 seconds.")
+local elfredCollectStatus = hint("ELFRED AUTO COLLECT | OFF | Waiting for first scan", 42)
+local elfredCopyReportButton = button(content, "COPY ELFRED REPORT", UDim2.fromOffset(0, 0), UDim2.new(1, -5, 0, 28), colors.tile)
+elfredCopyReportButton.TextSize = 9
+connect(elfredCopyReportButton.MouseButton1Click, function()
+    local inventoryText = state.inventoryKnown
+        and (tostring(state.count) .. "/" .. tostring(state.capacity))
+        or "unknown"
+    local report = table.concat({
+        "========== ELFRED AUTO COLLECT REPORT ==========",
+        "Time: " .. os.date("%Y-%m-%d %H:%M:%S"),
+        "Collector: " .. (state.switches.elfredChristmasCollect and "ON" or "OFF"),
+        "All-Ripe: " .. (state.switches.allRipe and "ON" or "OFF"),
+        "Selected Plants: " .. (state.switches.selectedPlants and "ON" or "OFF"),
+        "Auto Submit: " .. (state.switches.elfredAutoSubmit and "ON" or "OFF"),
+        "Inventory: " .. inventoryText,
+        "Elfred scan count: " .. tostring(state.elfredScanCount or 0),
+        "Elfred scan: 0.20s | retry: 0.75s | max batch: 30 crops | inter-batch gap: 0.08s",
+        "Last collector diagnostic: " .. tostring(state.elfredDiagnostic or "Waiting for first scan"),
+        "Last general status: " .. tostring(state.lastLog or "None"),
+        "Fruit requests total: " .. tostring(state.fruitRequests or 0),
+        "================================================"
+    }, "\n")
+    local copied = false
+    for _, name in ipairs({"setclipboard", "toclipboard"}) do
+        local fn = env[name]
+        if type(fn) == "function" then
+            local ok = pcall(fn, report)
+            if ok then copied = true break end
+        end
+    end
+    elfredCopyReportButton.Text = copied and "REPORT COPIED" or "CLIPBOARD UNAVAILABLE"
+    if not copied then
+        elfredCollectStatus.Text = report
+    end
+end)
+
 -- Candy Cane Chase research + optional movement feature.
 -- The monitor is read-only; Auto Chase uses normal Humanoid movement and never calls Collect/Claim.
 section("★ CANDY CANE CHASE | NEW")
@@ -1002,66 +1062,6 @@ end)
 
 updateCandyCaneMonitorStatus()
 updateCandyCaneChaseStatus("OFF")
-
-section("EVENT SHOPS")
-local eventShopPanel = shopCategory("CHRISTMAS", false)
--- Only the Christmas items selected by the user are exposed for auto-buy.
-addToggle("christmasNutcracker", "Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
-addToggle("christmasNorthStar", "Festive North Star", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
-addToggle("jingleSeedPack", "Festive Wrapped Seed Pack", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jingleOrnament", "Ornament Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jingleCrate", "Wrapped Crate", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jingleFirework", "Christmas Firework", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-
-section("TINSEL THE ELF")
-addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Keeps collecting ripe crops after gift submission; pauses when your backpack is full.")
-addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 1 minute while enabled.")
--- Christmas plant selling is intentionally manual to protect Tinsel gift crops.
-local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
-
--- ELFR﻿ED: keep this section intentionally minimal.
-section("ELFRED")
-local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | Waiting", 26)
-addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Continuously scans your own farm for ripe Christmas crops.")
-addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits eligible Christmas crops every 10 seconds.")
-local elfredCollectStatus = hint("ELFRED AUTO COLLECT | OFF | Waiting for first scan", 42)
-local elfredCopyReportButton = button(content, "COPY ELFRED REPORT", UDim2.fromOffset(0, 0), UDim2.new(1, -5, 0, 28), colors.tile)
-elfredCopyReportButton.TextSize = 9
-connect(elfredCopyReportButton.MouseButton1Click, function()
-    local inventoryText = state.inventoryKnown
-        and (tostring(state.count) .. "/" .. tostring(state.capacity))
-        or "unknown"
-    local report = table.concat({
-        "========== ELFRED AUTO COLLECT REPORT ==========",
-        "Time: " .. os.date("%Y-%m-%d %H:%M:%S"),
-        "Collector: " .. (state.switches.elfredChristmasCollect and "ON" or "OFF"),
-        "All-Ripe: " .. (state.switches.allRipe and "ON" or "OFF"),
-        "Selected Plants: " .. (state.switches.selectedPlants and "ON" or "OFF"),
-        "Auto Submit: " .. (state.switches.elfredAutoSubmit and "ON" or "OFF"),
-        "Inventory: " .. inventoryText,
-        "Elfred scan count: " .. tostring(state.elfredScanCount or 0),
-        "Elfred scan: 0.20s | retry: 0.75s | max batch: 30 crops | inter-batch gap: 0.08s",
-        "Last collector diagnostic: " .. tostring(state.elfredDiagnostic or "Waiting for first scan"),
-        "Last general status: " .. tostring(state.lastLog or "None"),
-        "Fruit requests total: " .. tostring(state.fruitRequests or 0),
-        "================================================"
-    }, "\n")
-    local copied = false
-    for _, name in ipairs({"setclipboard", "toclipboard"}) do
-        local fn = env[name]
-        if type(fn) == "function" then
-            local ok = pcall(fn, report)
-            if ok then copied = true break end
-        end
-    end
-    elfredCopyReportButton.Text = copied and "REPORT COPIED" or "CLIPBOARD UNAVAILABLE"
-    if not copied then
-        elfredCollectStatus.Text = report
-    end
-end)
 
 local wonderWaterMonitorLastUpdate = 0
 local readWonderWaterProgress
