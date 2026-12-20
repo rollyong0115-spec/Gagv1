@@ -674,6 +674,7 @@ local candyCaneData = {
     lastDataStreamAction = "None",
     lastDataStreamSchema = "None",
     lastDataStreamShape = "Not received",
+    lastDataStreamKeys = "None",
     lastCandyDataKey = "None",
     dataStreamRemoteFound = false,
     effectRemoteFound = false,
@@ -935,6 +936,7 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
             .. " / " .. tostring(candyCaneData.lastDataStreamSchema),
         "Last Candy Data Key: " .. tostring(candyCaneData.lastCandyDataKey),
         "Last DataStream Shape: " .. tostring(candyCaneData.lastDataStreamShape),
+        "DataStream Sample Keys: " .. tostring(candyCaneData.lastDataStreamKeys),
         "Effect Remote Found: " .. tostring(candyCaneData.effectRemoteFound),
         "Notification Remote Found: " .. tostring(candyCaneData.notificationRemoteFound),
         "Cleanup Seconds Remaining: " .. tostring(candyCaneData.cleanupDeadline
@@ -1775,8 +1777,12 @@ local function applyCandyCaneDataValue(field, value, keyLabel)
 end
 
 local function summarizeDataStreamShape(value)
-    if type(value) ~= "table" then return "arg3=" .. type(value) end
+    if type(value) ~= "table" then
+        candyCaneData.lastDataStreamKeys = "arg3=" .. type(value)
+        return "arg3=" .. type(value)
+    end
     local parts = {}
+    local sampleKeys = {}
     local count = 0
     for key, child in pairs(value) do
         count += 1
@@ -1784,10 +1790,13 @@ local function summarizeDataStreamShape(value)
         if type(child) == "table" then
             local childKeys = {}
             local childCount = 0
-            for childKey in pairs(child) do
+            for childKey, childValue in pairs(child) do
                 childCount += 1
                 if childCount <= 4 then
                     childKeys[#childKeys + 1] = tostring(childKey)
+                end
+                if childKey == 1 and type(childValue) == "string" and #sampleKeys < 6 then
+                    sampleKeys[#sampleKeys + 1] = string.sub(childValue, 1, 110)
                 end
             end
             piece = piece .. "{" .. table.concat(childKeys, ",") .. (childCount > 4 and ",…" or "") .. "}"
@@ -1795,6 +1804,7 @@ local function summarizeDataStreamShape(value)
         parts[#parts + 1] = piece
         if count >= 8 then break end
     end
+    candyCaneData.lastDataStreamKeys = #sampleKeys > 0 and table.concat(sampleKeys, " | ") or "No string keys in first records"
     return "arg3=table{" .. table.concat(parts, ";") .. (count >= 8 and ";…" or "") .. "}"
 end
 
