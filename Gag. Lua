@@ -71,6 +71,7 @@ local state = {
     anubisRequests = 0,
     unknown = {},
     lastLog = "Ready",
+    elfredDiagnostic = "Waiting for first scan",
     afkCount = 0,
     restartLocked = false,
     restartBusy = false,
@@ -555,8 +556,40 @@ local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 -- ELFR﻿ED: keep this section intentionally minimal.
 section("ELFRED")
 local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | Waiting", 26)
-addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Scans for ripe Christmas crops on your own farm every 3 seconds.")
+addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Scans for ripe Christmas crops on your own farm every second.")
 addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits eligible Christmas crops every 10 seconds.")
+local elfredCollectStatus = hint("ELFRED AUTO COLLECT | OFF | Waiting for first scan", 42)
+local elfredCopyReportButton = button(content, "COPY ELFRED REPORT", UDim2.fromOffset(0, 0), UDim2.new(1, -5, 0, 28), colors.tile)
+elfredCopyReportButton.TextSize = 9
+connect(elfredCopyReportButton.MouseButton1Click, function()
+    local inventoryText = state.inventoryKnown
+        and (tostring(state.count) .. "/" .. tostring(state.capacity))
+        or "unknown"
+    local report = table.concat({
+        "========== ELFRED AUTO COLLECT REPORT ==========",
+        "Time: " .. os.date("%Y-%m-%d %H:%M:%S"),
+        "Collector: " .. (state.switches.elfredChristmasCollect and "ON" or "OFF"),
+        "Auto Submit: " .. (state.switches.elfredAutoSubmit and "ON" or "OFF"),
+        "Inventory: " .. inventoryText,
+        "Last collector diagnostic: " .. tostring(state.elfredDiagnostic or "Waiting for first scan"),
+        "Last general status: " .. tostring(state.lastLog or "None"),
+        "Fruit requests total: " .. tostring(state.fruitRequests or 0),
+        "Submit attempts: " .. tostring(elfredSubmitAttempts or 0),
+        "================================================"
+    }, "\\n")
+    local copied = false
+    for _, name in ipairs({"setclipboard", "toclipboard"}) do
+        local fn = env[name]
+        if type(fn) == "function" then
+            local ok = pcall(fn, report)
+            if ok then copied = true break end
+        end
+    end
+    elfredCopyReportButton.Text = copied and "REPORT COPIED" or "CLIPBOARD UNAVAILABLE"
+    if not copied then
+        elfredCollectStatus.Text = report
+    end
+end)
 
 local wonderWaterMonitorLastUpdate = 0
 local readWonderWaterProgress
@@ -2815,14 +2848,16 @@ local function collectElfredChristmasCrops(now)
         local inventoryText = state.inventoryKnown
             and (tostring(state.count) .. "/" .. tostring(state.capacity))
             or "unknown"
-        state.lastLog = "Elfred paused | " .. (state.pauseReason ~= "" and state.pauseReason or "collection safety check")
+        state.elfredDiagnostic = "Elfred paused | " .. (state.pauseReason ~= "" and state.pauseReason or "collection safety check")
             .. " | inventory: " .. inventoryText
+        state.lastLog = state.elfredDiagnostic
         return
     end
 
     local collectRemote = findRemote("Crops/Collect")
     if not collectRemote or not collectRemote:IsA("RemoteEvent") then
-        state.lastLog = "Elfred collector: Crops.Collect remote unavailable"
+        state.elfredDiagnostic = "Elfred collector: Crops.Collect remote unavailable"
+        state.lastLog = state.elfredDiagnostic
         return
     end
 
@@ -2913,12 +2948,13 @@ local function collectElfredChristmasCrops(now)
     end
 
     if #candidates == 0 then
-        state.lastLog = "Elfred scan | Christmas plants: " .. farmPlantCount
+        state.elfredDiagnostic = "Elfred scan | Christmas plants: " .. farmPlantCount
             .. " | fruit folders: " .. fruitFolderCount
             .. " | ripe fruits: " .. ripeFruitCount
             .. " | prompts: " .. promptCount
             .. " | Cobalt nil matches: " .. nilMatchCount
             .. " | fresh targets: 0"
+        state.lastLog = state.elfredDiagnostic
         return
     end
 
@@ -2960,13 +2996,14 @@ local function collectElfredChristmasCrops(now)
     local inventoryText = state.inventoryKnown
         and (tostring(state.count) .. "/" .. tostring(state.capacity))
         or "unknown"
-    state.lastLog = "Elfred collect | requests sent: " .. sent .. "/" .. #candidates
+    state.elfredDiagnostic = "Elfred collect | requests sent: " .. sent .. "/" .. #candidates
         .. " | ripe fruits detected: " .. ripeFruitCount
         .. " | prompts: " .. promptCount
         .. " | Cobalt nil matches: " .. nilMatchCount
         .. " | inventory: " .. inventoryText
         .. (stopReason and (" | paused: " .. stopReason) or "")
         .. (failed > 0 and (" | local errors: " .. failed) or "")
+    state.lastLog = state.elfredDiagnostic
 end
 
 local function autoSellChristmasPlants(now)
@@ -3519,6 +3556,15 @@ task.spawn(function()
             and "Anubis: Done (manual restart only)"
             or (state.switches.anubis and "Anubis: Running" or "Anubis: Stopped")
         footerText.Text = state.lastLog
+        if elfredCollectStatus and elfredCollectStatus.Parent then
+            local inventoryText = state.inventoryKnown
+                and (tostring(state.count) .. "/" .. tostring(state.capacity))
+                or "unknown"
+            elfredCollectStatus.Text = "ELFRED AUTO COLLECT | "
+                .. (state.switches.elfredChristmasCollect and "ON" or "OFF")
+                .. " | Inventory: " .. inventoryText
+                .. "\\n" .. tostring(state.elfredDiagnostic or "Waiting for first scan")
+        end
         task.wait(1)
     end
 end)
