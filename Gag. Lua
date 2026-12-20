@@ -923,9 +923,7 @@ task.spawn(function()
             candyCaneRuntime.targetNearSince = nil
             updateCandyCaneChaseStatus("OFF")
         elseif not candyCaneData.active then
-            if type(state.candyCaneStop) == "function" then
-                pcall(state.candyCaneStop)
-            end
+            -- Do not issue MoveTo while waiting; leave manual movement untouched.
             updateCandyCaneChaseStatus("Enabled | waiting for Candy Cane rain.")
         else
             local character = player.Character
