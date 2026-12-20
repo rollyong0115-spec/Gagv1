@@ -637,8 +637,9 @@ connect(elfredCopyReportButton.MouseButton1Click, function()
 end)
 
 do
--- Candy Cane Chase research + optional movement feature.
--- The monitor is read-only; Auto Chase uses normal Humanoid movement and never calls Collect/Claim.
+-- Candy Cane Chase monitor + optional character walking.
+-- Auto Walk uses Humanoid movement through the known CandyCanes world model.
+-- The manual reward button remains separate from the walking worker.
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
 addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks across the live CandyCanes model points during a rain; no blind index requests.")
@@ -655,7 +656,7 @@ local candyCaneData = {
 }
 local candyCaneStatus = hint("CANDY CANE CHASE | Monitor OFF | Waiting for event data.", 86)
 local candyCaneWorldStatus = hint("WORLD SCAN | Not scanned. Scan during a Candy Cane rain.", 34)
-local candyCaneChaseStatus = hint("AUTO CHASE | OFF | Waiting for you to enable it.", 44)
+local candyCaneChaseStatus = hint("AUTO WALK | OFF | Waiting for you to enable it.", 44)
 local candyCaneRuntime = {
     movementGeneration = 0,
     collecting = false,
