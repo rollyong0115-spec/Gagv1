@@ -669,6 +669,14 @@ local candyCaneData = {
     lastEffect = "Waiting for Effect event",
     lastNotification = "None",
     lastWorldScan = "Not scanned",
+    dataStreamPackets = 0,
+    candyDataUpdates = 0,
+    lastDataStreamAction = "None",
+    lastDataStreamSchema = "None",
+    lastCandyDataKey = "None",
+    dataStreamRemoteFound = false,
+    effectRemoteFound = false,
+    notificationRemoteFound = false,
     worldCandidates = {},
 }
 local candyCaneStatus = hint("CANDY CANE CHASE | Monitor OFF | Waiting for event data.", 86)
@@ -704,7 +712,14 @@ local candyCaneRuntime = {
     diagnostic = "OFF",
 }
 local function candyCanePhaseLabel()
-    if not candyCaneData.active then return "INACTIVE" end
+    if not candyCaneData.active then
+        if candyCaneData.rainId == "Unknown"
+            and candyCaneData.lastEffect == "Waiting for Effect event"
+            and candyCaneData.lastNotification == "None" then
+            return "UNKNOWN | NO EVENT DATA"
+        end
+        return "INACTIVE"
+    end
     if candyCaneData.spawnEnded then
         local remaining = candyCaneData.cleanupDeadline
             and math.max(0, math.ceil(candyCaneData.cleanupDeadline - os.clock())) or 0
@@ -911,7 +926,15 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "Teleport target: " .. tostring(candyCaneRuntime.teleportCurrentTarget),
         "Teleport status: " .. tostring(candyCaneRuntime.teleportDiagnostic),
         "Collection Window Open: " .. tostring(candyCaneData.active),
-        "Rain Spawning: " .. tostring(not candyCaneData.spawnEnded),
+        "Rain Spawning: " .. (candyCaneData.active and tostring(not candyCaneData.spawnEnded) or "Unknown"),
+        "DataStream Remote Found: " .. tostring(candyCaneData.dataStreamRemoteFound),
+        "DataStream Packets Seen: " .. tostring(candyCaneData.dataStreamPackets),
+        "Candy Data Updates Seen: " .. tostring(candyCaneData.candyDataUpdates),
+        "Last DataStream Action/Schema: " .. tostring(candyCaneData.lastDataStreamAction)
+            .. " / " .. tostring(candyCaneData.lastDataStreamSchema),
+        "Last Candy Data Key: " .. tostring(candyCaneData.lastCandyDataKey),
+        "Effect Remote Found: " .. tostring(candyCaneData.effectRemoteFound),
+        "Notification Remote Found: " .. tostring(candyCaneData.notificationRemoteFound),
         "Cleanup Seconds Remaining: " .. tostring(candyCaneData.cleanupDeadline
             and math.max(0, math.ceil(candyCaneData.cleanupDeadline - os.clock())) or 0),
         "Rain ID: " .. tostring(candyCaneData.rainId),
@@ -1623,6 +1646,7 @@ end
 connect(candyCaneClaimButton.MouseButton1Click, claimCandyCaneReward)
 
 local candyCaneEffect = findRemote("Events/Christmas2026Event/CandyCaneChase/Effect")
+candyCaneData.effectRemoteFound = candyCaneEffect ~= nil and candyCaneEffect:IsA("RemoteEvent")
 if candyCaneEffect and candyCaneEffect:IsA("RemoteEvent") then
     connect(candyCaneEffect.OnClientEvent, function(effectName, details)
         effectName = tostring(effectName or "Unknown")
@@ -1676,8 +1700,12 @@ else
 end
 
 local candyCaneDataStream = events:FindFirstChild("DataStream")
+candyCaneData.dataStreamRemoteFound = candyCaneDataStream ~= nil and candyCaneDataStream:IsA("RemoteEvent")
 if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
     connect(candyCaneDataStream.OnClientEvent, function(action, schema, updates)
+        candyCaneData.dataStreamPackets += 1
+        candyCaneData.lastDataStreamAction = tostring(action)
+        candyCaneData.lastDataStreamSchema = tostring(schema)
         if action ~= "UpdateData" or type(updates) ~= "table" then return end
         local changed = false
         for _, update in ipairs(updates) do
@@ -1687,15 +1715,23 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
                 if key == "ROOT/Christmas2026Event/CandyCaneChase/CandyCanes" then
                     candyCaneData.candyCanes = tostring(value)
                     changed = true
+                    candyCaneData.candyDataUpdates += 1
+                    candyCaneData.lastCandyDataKey = tostring(update[1])
                 elseif key == "ROOT/Christmas2026Event/CandyCaneChase/RainCollected" then
                     candyCaneData.rainCollected = tostring(value)
                     changed = true
+                    candyCaneData.candyDataUpdates += 1
+                    candyCaneData.lastCandyDataKey = tostring(update[1])
                 elseif key == "ROOT/Christmas2026Event/CandyCaneChase/RainId" then
                     candyCaneData.rainId = tostring(value)
                     changed = true
+                    candyCaneData.candyDataUpdates += 1
+                    candyCaneData.lastCandyDataKey = tostring(update[1])
                 elseif key == "ROOT/Christmas2026Event/CandyCaneChase/RewardsClaimed" then
                     candyCaneData.rewardsClaimed = tostring(value)
                     changed = true
+                    candyCaneData.candyDataUpdates += 1
+                    candyCaneData.lastCandyDataKey = tostring(update[1])
                 end
             end
         end
@@ -1777,6 +1813,7 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
 end
 
 local candyCaneNotification = events:FindFirstChild("Notification")
+candyCaneData.notificationRemoteFound = candyCaneNotification ~= nil and candyCaneNotification:IsA("RemoteEvent")
 if candyCaneNotification and candyCaneNotification:IsA("RemoteEvent") then
     connect(candyCaneNotification.OnClientEvent, function(message)
         local plain = tostring(message or ""):gsub("<[^>]+>", "")
