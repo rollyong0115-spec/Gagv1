@@ -596,7 +596,7 @@ local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 section("ELFRED")
 local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | Waiting", 26)
 addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Continuously scans your own farm for ripe Christmas crops.")
-addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits eligible Christmas crops every 10 seconds.")
+addToggle("elfredAutoSubmit", "Elfred Auto Submit", "Submits eligible Christmas crops every 5 seconds.")
 local elfredCollectStatus = hint("ELFRED AUTO COLLECT | OFF | Waiting for first scan", 42)
 local elfredCopyReportButton = button(content, "COPY ELFRED REPORT", UDim2.fromOffset(0, 0), UDim2.new(1, -5, 0, 28), colors.tile)
 elfredCopyReportButton.TextSize = 9
@@ -611,6 +611,7 @@ connect(elfredCopyReportButton.MouseButton1Click, function()
         "All-Ripe: " .. (state.switches.allRipe and "ON" or "OFF"),
         "Selected Plants: " .. (state.switches.selectedPlants and "ON" or "OFF"),
         "Auto Submit: " .. (state.switches.elfredAutoSubmit and "ON" or "OFF"),
+        "Auto Submit interval: 5 seconds",
         "Inventory: " .. inventoryText,
         "Elfred scan count: " .. tostring(state.elfredScanCount or 0),
         "Elfred scan: 0.20s | retry: 0.75s | max batch: 30 crops | inter-batch gap: 0.08s",
@@ -1067,7 +1068,7 @@ end
 
 local wonderWaterMonitorLastUpdate = 0
 local readWonderWaterProgress
-local ELfred_SUBMIT_COOLDOWN = 10
+local ELfred_SUBMIT_COOLDOWN = 5
 local elfredLastSubmitAt = -ELfred_SUBMIT_COOLDOWN
 local elfredSubmitAttempts = 0
 local elfredLastBefore = nil
@@ -1076,10 +1077,6 @@ local elfredLastResult = "No request sent"
 local elfredLastSubmitAtText = "Never"
 
 updateElfredReport = function()
-    local progress = readWonderWaterProgress()
-    local progressText = progress
-        and string.format("%d/%d", progress.current, progress.required)
-        or "progress unavailable"
     if elfredAutoStatus and elfredAutoStatus.Parent then
         local remaining = math.max(0, math.ceil(
             ELfred_SUBMIT_COOLDOWN - (os.clock() - elfredLastSubmitAt)
@@ -1400,7 +1397,7 @@ local function updateWonderWaterMonitor(now)
 end
 
 -- Elfred submission worker. Uses only the confirmed ChristmasTree_SubmitAll
--- RemoteEvent, sends no arguments, and spaces requests by 10 seconds.
+-- RemoteEvent, sends no arguments, and spaces requests by 5 seconds.
 -- Each attempt is recorded and the visible progress is sampled for the report.
 task.spawn(function()
     while state.alive and gui.Parent do
@@ -1442,6 +1439,7 @@ task.spawn(function()
                 end
             end
         end
+        updateElfredReport()
         task.wait(1)
     end
 end)
