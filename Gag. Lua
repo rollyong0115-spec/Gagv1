@@ -845,27 +845,65 @@ local function readVisibleWonderWaterCount()
 end
 
 local function readWonderWaterInventory()
-    local backpack = player:FindFirstChildOfClass("Backpack")
-    local character = player.Character
-    local names, total = {}, 0
-    local function scan(container, containerName)
-        if not container then return end
-        for _, item in ipairs(container:GetChildren()) do
-            if item:IsA("Tool") then
-                total += 1
-                if #names < 30 then
-                    names[#names + 1] = containerName .. ": " .. item.Name
+    -- Read-only farm scan, using the same Plants_Physical structure already
+    -- used by the Tinsel collector. This does NOT reuse Tinsel eligibility
+    -- rules and does NOT collect or submit anything for either event.
+    local farms = workspace:FindFirstChild("Farm")
+    local plants
+    if farms then
+        for _, farm in ipairs(farms:GetChildren()) do
+            local important = farm:FindFirstChild("Important")
+            local data = important and important:FindFirstChild("Data")
+            local owner = data and data:FindFirstChild("Owner")
+            if owner and tostring(owner.Value) == player.Name then
+                plants = important and important:FindFirstChild("Plants_Physical")
+                if plants then break end
+            end
+        end
+        if not plants then
+            local capturedFarm = farms:FindFirstChild("Farm")
+            local important = capturedFarm and capturedFarm:FindFirstChild("Important")
+            plants = important and important:FindFirstChild("Plants_Physical")
+        end
+    end
+
+    if not plants then
+        return 0, 0, 0, "Farm Plants_Physical folder not found"
+    end
+
+    local plantCount, fruitCount, ripeCount = 0, 0, 0
+    local names = {}
+    local serverTime = workspace:GetServerTimeNow()
+    for _, plant in ipairs(plants:GetChildren()) do
+        if plant:IsA("Model") then
+            plantCount += 1
+            local fruits = plant:FindFirstChild("Fruits")
+            if fruits then
+                for _, fruit in ipairs(fruits:GetChildren()) do
+                    if fruit:IsA("Model") then
+                        fruitCount += 1
+                        local growTime = fruit:GetAttribute("DoneGrowTime")
+                        local weight = fruit:FindFirstChild("Weight")
+                        if type(growTime) == "number" and growTime <= serverTime
+                            and weight and weight:IsA("NumberValue") and weight.Value > 0 then
+                            ripeCount += 1
+                        end
+                    end
                 end
+            end
+            if #names < 30 then
+                local fruitTotal = fruits and #fruits:GetChildren() or 0
+                names[#names + 1] = string.format("%s [fruit entries: %d]",
+                    tostring(plant.Name), fruitTotal)
             end
         end
     end
-    scan(backpack, "Backpack")
-    scan(character, "Equipped")
-    local nameReport = #names > 0 and table.concat(names, " | ") or "No Tool instances found"
-    if total > #names then
-        nameReport ..= string.format(" | ... plus %d more", total - #names)
+
+    local nameReport = #names > 0 and table.concat(names, " | ") or "No plant Models found"
+    if plantCount > #names then
+        nameReport ..= string.format(" | ... plus %d more plants", plantCount - #names)
     end
-    return total, nameReport
+    return plantCount, fruitCount, ripeCount, nameReport
 end
 
 local function readWonderWaterPrompt()
@@ -901,7 +939,7 @@ local function updateWonderWaterMonitor(now)
 
     local progress = readWonderWaterProgress()
     local rewardCount, rewardText = readVisibleWonderWaterCount()
-    local inventoryTotal, inventoryNames = readWonderWaterInventory()
+    local plantTotal, fruitTotal, ripeTotal, plantNames = readWonderWaterInventory()
     local progressText = progress
         and string.format("%d/%d", progress.current, progress.required)
         or "not visible"
@@ -910,16 +948,17 @@ local function updateWonderWaterMonitor(now)
     local promptStatus = readWonderWaterPrompt()
     local testStatusText = tostring(wonderWaterTestStatus and wonderWaterTestStatus.Text or "test mode off")
     local report = string.format(
-        "WONDER WATER FULL DIAGNOSTICS\\nTree progress: %s\\nInventory Tool count: %d\\nInventory Tool names: %s\\nSubmission prompt: %s\\nVisible Wonder Water: %s\\nSimulation: %s\\nMode: READ-ONLY | No submission request sent",
-        progressText, inventoryTotal, inventoryNames, promptStatus, rewardStatus, testStatusText
+        "WONDER WATER FULL DIAGNOSTICS\\nTree progress: %s\\nFarm plant Models: %d\\nFruit Models: %d\\nRipe fruit Models: %d\\nFarm plant names: %s\\nSubmission prompt: %s\\nVisible Wonder Water: %s\\nSimulation: %s\\nMode: READ-ONLY | No submission request sent",
+        progressText, plantTotal, fruitTotal, ripeTotal, plantNames, promptStatus, rewardStatus, testStatusText
     )
     wonderWaterDiagnosticReport = report
     wonderWaterDiagnosticBox.Text = report
     wonderWaterTestCopyBox.Text = report
     wonderWaterMonitorStatus.Text = string.format(
-        "WONDER WATER | %s | %d inventory tools | Prompt: %s",
+        "WONDER WATER | %s | %d farm plants | %d ripe fruits | Prompt: %s",
         progress and "COUNTER FOUND" or "COUNTER NOT FOUND",
-        inventoryTotal,
+        plantTotal,
+        ripeTotal,
         promptStatus
     )
 end
