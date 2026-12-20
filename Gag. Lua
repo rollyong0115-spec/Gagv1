@@ -405,6 +405,8 @@ local function hint(text, height)
     return label
 end
 
+local wonderWaterMonitorStatus
+
 local function addToggle(key, title, description, parent)
     local row = make("Frame", {
         Size = UDim2.new(1, -5, 0, 42),
@@ -543,7 +545,7 @@ local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 
 -- WONDER WATER STATUS: read-only detection for the separate Christmas tree submission event.
 -- The event remote is identified for diagnostics only; this monitor never invokes it.
-local wonderWaterMonitorStatus = hint(
+wonderWaterMonitorStatus = hint(
     "WONDER WATER | Monitor OFF | Open the Christmas tree event UI.",
     42
 )
