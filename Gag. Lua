@@ -2811,7 +2811,14 @@ end
 local function collectElfredChristmasCrops(now)
     if now - (state.lastElfredChristmasCollect or 0) < 1 then return end
     state.lastElfredChristmasCollect = now
-    if not canCollect() then return end
+    if not canCollect() then
+        local inventoryText = state.inventoryKnown
+            and (tostring(state.count) .. "/" .. tostring(state.capacity))
+            or "unknown"
+        state.lastLog = "Elfred paused | " .. (state.pauseReason ~= "" and state.pauseReason or "collection safety check")
+            .. " | inventory: " .. inventoryText
+        return
+    end
 
     local collectRemote = findRemote("Crops/Collect")
     if not collectRemote or not collectRemote:IsA("RemoteEvent") then
@@ -2916,9 +2923,16 @@ local function collectElfredChristmasCrops(now)
     end
 
     local sent, failed = 0, 0
+    local stopReason = nil
     for _, entry in ipairs(candidates) do
-        if not state.alive or not state.switches.elfredChristmasCollect then break end
-        if not canCollect() then break end
+        if not state.alive or not state.switches.elfredChristmasCollect then
+            stopReason = "collector toggle disabled"
+            break
+        end
+        if not canCollect() then
+            stopReason = state.pauseReason ~= "" and state.pauseReason or "collection safety check"
+            break
+        end
 
         local ok, err = pcall(function()
             collectRemote:FireServer({entry.target})
@@ -2943,11 +2957,16 @@ local function collectElfredChristmasCrops(now)
         task.wait(0.15)
     end
 
-    state.lastLog = "Elfred collect | sent " .. sent .. "/" .. #candidates
-        .. " | ripe fruits: " .. ripeFruitCount
+    local inventoryText = state.inventoryKnown
+        and (tostring(state.count) .. "/" .. tostring(state.capacity))
+        or "unknown"
+    state.lastLog = "Elfred collect | requests sent: " .. sent .. "/" .. #candidates
+        .. " | ripe fruits detected: " .. ripeFruitCount
         .. " | prompts: " .. promptCount
         .. " | Cobalt nil matches: " .. nilMatchCount
-        .. (failed > 0 and (" | failed: " .. failed) or "")
+        .. " | inventory: " .. inventoryText
+        .. (stopReason and (" | paused: " .. stopReason) or "")
+        .. (failed > 0 and (" | local errors: " .. failed) or "")
 end
 
 local function autoSellChristmasPlants(now)
