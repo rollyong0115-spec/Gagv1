@@ -535,22 +535,38 @@ addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 
 -- Christmas plant selling is intentionally manual to protect Tinsel gift crops.
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 
--- WONDER WATER MONITOR: read-only UI tracking for the Christmas Plants submission.
--- It does not fire remotes or submit plants. Progress/reward values are reported
--- only when they are visible in the player's own UI.
+-- WONDER WATER STATUS: read-only detection for the separate Christmas tree submission event.
+-- The event remote is identified for diagnostics only; this monitor never invokes it.
 local wonderWaterMonitorStatus = hint(
-    "WONDER WATER | Monitor OFF | Open the Christmas tree event UI to read progress.",
+    "WONDER WATER | Monitor OFF | Open the Christmas tree event UI.",
     42
 )
-addToggle("wonderWaterMonitor", "Wonder Water Monitor", "Read-only Christmas Plants progress and visible reward tracking")
+addToggle("wonderWaterMonitor", "Wonder Water Monitor", "Read-only Christmas Plants progress, event availability, and visible reward tracking")
 
-local wonderWaterProgressCache = nil
-local wonderWaterRewardCache = nil
 local wonderWaterMonitorLastUpdate = 0
 
-local function readWonderWaterProgress()
-    local best = nil
+local function getWonderWaterTextObjects()
+    local objects = {}
     for _, object in ipairs(getPlayerGuiTextObjects()) do
+        objects[#objects + 1] = object
+    end
+
+    -- The 0/200 counter shown above the tree can live in a Workspace BillboardGui,
+    -- not PlayerGui. Inspect only the known Christmas tree platform subtree.
+    local interaction = workspace:FindFirstChild("Interaction")
+    local platform = interaction and interaction:FindFirstChild("Christmas2026TreePlatform")
+    if platform then
+        for _, object in ipairs(platform:GetDescendants()) do
+            if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+                objects[#objects + 1] = object
+            end
+        end
+    end
+    return objects
+end
+
+local function readWonderWaterProgress()
+    for _, object in ipairs(getWonderWaterTextObjects()) do
         if object and object.Parent then
             local labelText = tostring(object.Text or "")
             if labelText:lower():find("christmas plants", 1, true) then
@@ -564,17 +580,16 @@ local function readWonderWaterProgress()
                 current = tonumber(current and current:gsub(",", ""))
                 required = tonumber(required and required:gsub(",", ""))
                 if current and required and required > 0 and current <= required then
-                    best = {current = current, required = required}
-                    break
+                    return {current = current, required = required}
                 end
             end
         end
     end
-    return best
+    return nil
 end
 
 local function readVisibleWonderWaterCount()
-    for _, object in ipairs(getPlayerGuiTextObjects()) do
+    for _, object in ipairs(getWonderWaterTextObjects()) do
         if object and object.Parent then
             local value = tostring(object.Text or "")
             if value:lower():find("wonder water", 1, true) then
@@ -599,19 +614,20 @@ local function updateWonderWaterMonitor(now)
     if now - wonderWaterMonitorLastUpdate < 3 then return end
     wonderWaterMonitorLastUpdate = now
 
-    wonderWaterProgressCache = readWonderWaterProgress()
+    local submitRemote = findRemote("Christmas2026Event/ChristmasTree_SubmitAll")
+    local remoteStatus = submitRemote and submitRemote:IsA("RemoteEvent") and "FOUND" or "NOT FOUND"
+    local progress = readWonderWaterProgress()
     local rewardCount, rewardText = readVisibleWonderWaterCount()
-    if wonderWaterProgressCache then
-        local p = wonderWaterProgressCache
-        wonderWaterMonitorStatus.Text = string.format(
-            "WONDER WATER | Christmas Plants: %d/%d | Reward: %s",
-            p.current, p.required,
-            rewardCount and tostring(rewardCount) or (rewardText and "visible (count unreadable)" or "not visible")
-        )
-    else
-        wonderWaterMonitorStatus.Text = "WONDER WATER | Christmas Plants progress not visible. Open the event UI."
-            .. (rewardText and (" | Reward UI: " .. rewardText) or " | Reward count not visible")
-    end
+    local progressText = progress
+        and string.format("Christmas Plants: %d/%d", progress.current, progress.required)
+        or "Christmas Plants: not visible"
+    local rewardStatus = rewardCount and tostring(rewardCount)
+        or (rewardText and "visible; count unreadable" or "not visible")
+
+    wonderWaterMonitorStatus.Text = string.format(
+        "WONDER WATER | Tree Submit Event: %s | %s | Reward: %s | Submit manually at Lumberjack Larry",
+        remoteStatus, progressText, rewardStatus
+    )
 end
 
 
