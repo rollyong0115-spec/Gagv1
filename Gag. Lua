@@ -669,6 +669,7 @@ connect(wonderWaterCopyButton.MouseButton1Click, function()
 end)
 
 local wonderWaterMonitorLastUpdate = 0
+local readWonderWaterProgress
 local ELfred_SUBMIT_COOLDOWN = 15
 local elfredLastSubmitAt = -ELfred_SUBMIT_COOLDOWN
 local elfredSubmitAttempts = 0
@@ -746,7 +747,7 @@ local function getWonderWaterTextObjects()
     return objects
 end
 
-local function readWonderWaterProgress()
+readWonderWaterProgress = function()
     local objects = getWonderWaterTextObjects()
     local groups = {}
     local groupOrder = {}
