@@ -1719,12 +1719,32 @@ getPlayerGuiTextObjects = function(now)
     return playerGuiTextCache
 end
 
+local function isVisibleInPlayerGui(object)
+    if not object or not object.Parent then return false end
+    if object:IsA("GuiObject") and not object.Visible then return false end
+
+    local ancestor = object.Parent
+    while ancestor and ancestor ~= playerGui do
+        if ancestor:IsA("GuiObject") and not ancestor.Visible then
+            return false
+        end
+        if ancestor:IsA("ScreenGui") and not ancestor.Enabled then
+            return false
+        end
+        ancestor = ancestor.Parent
+    end
+    return true
+end
+
 local function getInventory()
-    -- The live inventory header can display either "Fruit Items (1/250)"
-    -- or simply "Items (1/250)". Do not require the word "Fruit".
+    -- Prefer the visible "Fruit Items" counter shown in the backpack UI.
+    -- Hidden/stale inventory panels and the hub's own status text must not win.
+    local preferredCount, preferredCapacity = nil, nil
+    local fallbackCount, fallbackCapacity = nil, nil
+
     for _, object in ipairs(getPlayerGuiTextObjects()) do
-        -- Never parse the hub's own dashboard/report text as game inventory.
         if object.Parent and not object:IsDescendantOf(gui)
+            and isVisibleInPlayerGui(object)
             and (object:IsA("TextLabel") or object:IsA("TextButton")) then
             local label = tostring(object.Text or "")
             local current, maximum = label:match(
@@ -1738,12 +1758,17 @@ local function getInventory()
             if current and maximum then
                 local count, capacity = tonumber(current), tonumber(maximum)
                 if count and capacity and capacity > 0 and count <= capacity then
-                    return count, capacity
+                    if label:lower():find("fruit items", 1, true) then
+                        preferredCount, preferredCapacity = count, capacity
+                    elseif not fallbackCount then
+                        fallbackCount, fallbackCapacity = count, capacity
+                    end
                 end
             end
         end
     end
-    return nil, nil
+
+    return preferredCount or fallbackCount, preferredCapacity or fallbackCapacity
 end
 
 local function getOwnPlants()
@@ -1772,48 +1797,10 @@ local function getOwnPlants()
     return nil
 end
 
-local function hasBackpackFullWarning()
-    -- Only accept a currently visible GAME warning. The hub's own dashboard,
-    -- report, and footer echo pauseReason; reading those back here creates a
-    -- permanent self-triggered pause after the first warning.
-    for _, object in ipairs(getPlayerGuiTextObjects()) do
-        if object.Parent and not object:IsDescendantOf(gui)
-            and object:IsA("GuiObject") and object.Visible then
-            local ancestor = object.Parent
-            local visibleInTree = true
-            while ancestor and ancestor ~= playerGui do
-                if ancestor:IsA("GuiObject") and not ancestor.Visible then
-                    visibleInTree = false
-                    break
-                end
-                if ancestor:IsA("ScreenGui") and not ancestor.Enabled then
-                    visibleInTree = false
-                    break
-                end
-                ancestor = ancestor.Parent
-            end
-
-            if visibleInTree then
-                local originalText = tostring(object.Text or "")
-                local message = string.lower(originalText):gsub("%s+", " ")
-                -- Avoid the broad "go sell" phrase by itself; only explicit
-                -- backpack-full messages count as a safety warning.
-                if message:find("max backpack space", 1, true)
-                    or message:find("backpack full", 1, true) then
-                    return true, originalText
-                end
-            end
-        end
-    end
-    return false, nil
-end
-
 local function canCollect()
-    local fullWarning, warningText = hasBackpackFullWarning()
-    if fullWarning then
-        state.pauseReason = "Backpack full: " .. warningText
-        return false
-    end
+    -- Use the visible inventory counter as the collection safety source.
+    -- Backpack-full toasts can remain on screen after selling and must not
+    -- permanently pause collection based on stale notification text.
 
     if state.switches.smart then
         if not state.inventoryKnown then
