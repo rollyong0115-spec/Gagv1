@@ -662,6 +662,7 @@ local candyCaneRuntime = {
     collectionGeneration = 0,
     collecting = false,
     collectionRainId = nil,
+    completedRainId = nil,
     sentIndices = {},
     requestsSent = 0,
     lastProgress = nil,
@@ -826,7 +827,8 @@ end)
 state.candyCaneStop = function()
     candyCaneRuntime.collectionGeneration += 1
     candyCaneRuntime.collecting = false
-    candyCaneRuntime.collectionRainId = nil
+    -- Keep the current rain ID and sent-index set so toggling OFF/ON resumes
+    -- without resending indices already attempted in this same rain.
 end
 
 local function startCandyCaneCollector()
@@ -839,6 +841,10 @@ local function startCandyCaneCollector()
     local rainId = tostring(candyCaneData.rainId or "")
     if rainId == "" or rainId == "Unknown" then
         updateCandyCaneChaseStatus("Rain is active, but its live RainId has not arrived yet.")
+        return
+    end
+    if candyCaneRuntime.completedRainId == rainId then
+        updateCandyCaneChaseStatus("Captured index sequence already attempted for this rain.")
         return
     end
     if candyCaneRuntime.collecting and candyCaneRuntime.collectionRainId == rainId then
@@ -854,13 +860,15 @@ local function startCandyCaneCollector()
     candyCaneRuntime.collectionGeneration += 1
     local generation = candyCaneRuntime.collectionGeneration
     candyCaneRuntime.collecting = true
-    candyCaneRuntime.collectionRainId = rainId
-    candyCaneRuntime.sentIndices = {}
-    candyCaneRuntime.requestsSent = 0
-    candyCaneRuntime.acceptedProgress = 0
+    if candyCaneRuntime.collectionRainId ~= rainId then
+        candyCaneRuntime.collectionRainId = rainId
+        candyCaneRuntime.sentIndices = {}
+        candyCaneRuntime.requestsSent = 0
+        candyCaneRuntime.acceptedProgress = 0
+    end
     candyCaneRuntime.lastProgress = tonumber(candyCaneData.rainCollected)
     candyCaneRuntime.lastProgressAt = os.clock()
-    candyCaneRuntime.diagnostic = "Starting captured index sequence for current rain."
+    candyCaneRuntime.diagnostic = "Starting/resuming captured index sequence for current rain."
     updateCandyCaneChaseStatus()
 
     task.spawn(function()
@@ -875,25 +883,37 @@ local function startCandyCaneCollector()
                 break
             end
 
-            local ok, err = pcall(function()
-                collectRemote:FireServer(rainId, index)
-            end)
-            if ok then
-                candyCaneRuntime.sentIndices[index] = true
-                candyCaneRuntime.requestsSent += 1
-                candyCaneRuntime.diagnostic = "Sent index " .. index .. "/" .. CANDY_CANE_CAPTURED_MAX_INDEX
-            else
-                failed += 1
-                candyCaneRuntime.diagnostic = "Index " .. index .. " failed locally: " .. tostring(err)
+            if not candyCaneRuntime.sentIndices[index] then
+                local ok, err = pcall(function()
+                    collectRemote:FireServer(rainId, index)
+                end)
+                if ok then
+                    candyCaneRuntime.sentIndices[index] = true
+                    candyCaneRuntime.requestsSent += 1
+                    candyCaneRuntime.diagnostic = "Sent index " .. index .. "/" .. CANDY_CANE_CAPTURED_MAX_INDEX
+                else
+                    failed += 1
+                    candyCaneRuntime.diagnostic = "Index " .. index .. " failed locally: " .. tostring(err)
+                end
+                updateCandyCaneChaseStatus()
+                task.wait(CANDY_CANE_REQUEST_GAP)
             end
-            updateCandyCaneChaseStatus()
-            task.wait(CANDY_CANE_REQUEST_GAP)
         end
 
         if generation == candyCaneRuntime.collectionGeneration then
             candyCaneRuntime.collecting = false
+            local remaining = 0
+            for index = 1, CANDY_CANE_CAPTURED_MAX_INDEX do
+                if not candyCaneRuntime.sentIndices[index] then
+                    remaining += 1
+                end
+            end
+            if remaining == 0 then
+                candyCaneRuntime.completedRainId = rainId
+            end
             candyCaneRuntime.diagnostic = "Sequence ended | requests sent: "
                 .. candyCaneRuntime.requestsSent .. "/" .. CANDY_CANE_CAPTURED_MAX_INDEX
+                .. " | remaining: " .. remaining
                 .. " | server progress: " .. tostring(candyCaneData.rainCollected)
                 .. " | local errors: " .. failed
             updateCandyCaneChaseStatus()
@@ -949,10 +969,18 @@ if candyCaneEffect and candyCaneEffect:IsA("RemoteEvent") then
         if effectName == "RainStarted" then
             candyCaneData.active = true
             if type(details) == "table" and details.Id ~= nil then
-                candyCaneData.rainId = tostring(details.Id)
+                local newRainId = tostring(details.Id)
+                if newRainId ~= candyCaneRuntime.collectionRainId then
+                    candyCaneRuntime.collectionGeneration += 1
+                    candyCaneRuntime.collecting = false
+                    candyCaneRuntime.collectionRainId = newRainId
+                    candyCaneRuntime.completedRainId = nil
+                    candyCaneRuntime.sentIndices = {}
+                    candyCaneRuntime.requestsSent = 0
+                    candyCaneRuntime.acceptedProgress = 0
+                end
+                candyCaneData.rainId = newRainId
             end
-            candyCaneRuntime.sentIndices = {}
-            candyCaneRuntime.requestsSent = 0
             candyCaneRuntime.claimStatus = "Not claimed"
             candyCaneRuntime.lastProgress = tonumber(candyCaneData.rainCollected)
             candyCaneRuntime.lastProgressAt = os.clock()
