@@ -1723,7 +1723,9 @@ local function getInventory()
     -- The live inventory header can display either "Fruit Items (1/250)"
     -- or simply "Items (1/250)". Do not require the word "Fruit".
     for _, object in ipairs(getPlayerGuiTextObjects()) do
-        if object:IsA("TextLabel") or object:IsA("TextButton") then
+        -- Never parse the hub's own dashboard/report text as game inventory.
+        if object.Parent and not object:IsDescendantOf(gui)
+            and (object:IsA("TextLabel") or object:IsA("TextButton")) then
             local label = tostring(object.Text or "")
             local current, maximum = label:match(
                 "[Ii]tems%s*%(%s*(%d+)%s*/%s*(%d+)%s*%)"
@@ -1771,16 +1773,35 @@ local function getOwnPlants()
 end
 
 local function hasBackpackFullWarning()
-    -- The game can show a hard-full toast even when the inventory header
-    -- parser is stale or temporarily hidden. Treat this server/UI warning
-    -- as authoritative and stop sending further collect requests.
+    -- Only accept a currently visible GAME warning. The hub's own dashboard,
+    -- report, and footer echo pauseReason; reading those back here creates a
+    -- permanent self-triggered pause after the first warning.
     for _, object in ipairs(getPlayerGuiTextObjects()) do
-        if object.Parent then
-            local message = string.lower(tostring(object.Text or "")):gsub("%s+", " ")
-            if message:find("max backpack space", 1, true)
-                or message:find("backpack full", 1, true)
-                or message:find("go sell", 1, true) then
-                return true, tostring(object.Text)
+        if object.Parent and not object:IsDescendantOf(gui)
+            and object:IsA("GuiObject") and object.Visible then
+            local ancestor = object.Parent
+            local visibleInTree = true
+            while ancestor and ancestor ~= playerGui do
+                if ancestor:IsA("GuiObject") and not ancestor.Visible then
+                    visibleInTree = false
+                    break
+                end
+                if ancestor:IsA("ScreenGui") and not ancestor.Enabled then
+                    visibleInTree = false
+                    break
+                end
+                ancestor = ancestor.Parent
+            end
+
+            if visibleInTree then
+                local originalText = tostring(object.Text or "")
+                local message = string.lower(originalText):gsub("%s+", " ")
+                -- Avoid the broad "go sell" phrase by itself; only explicit
+                -- backpack-full messages count as a safety warning.
+                if message:find("max backpack space", 1, true)
+                    or message:find("backpack full", 1, true) then
+                    return true, originalText
+                end
             end
         end
     end
