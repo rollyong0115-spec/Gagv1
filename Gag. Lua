@@ -456,6 +456,14 @@ local function addToggle(key, title, description, parent)
         elseif key == "selectedPlants" and state.switches[key] then
             state.lastSelectedCollect = -math.huge
             log("Selected-plant collector enabled; immediate scan queued.")
+        elseif key == "elfredChristmasCollect" then
+            if state.switches[key] then
+                state.lastElfredChristmasCollect = -math.huge
+                state.elfredDiagnostic = "Enabled | initial Elfred scan queued"
+                log("Elfred Christmas crop collector enabled; independent scan queued.")
+            else
+                state.elfredDiagnostic = "Collector disabled"
+            end
         elseif key == "elfredAutoSubmit" then
             updateElfredReport()
         elseif key == "wonderWaterMonitor" and wonderWaterMonitorStatus then
@@ -581,6 +589,7 @@ connect(elfredCopyReportButton.MouseButton1Click, function()
         "Selected Plants: " .. (state.switches.selectedPlants and "ON" or "OFF"),
         "Auto Submit: " .. (state.switches.elfredAutoSubmit and "ON" or "OFF"),
         "Inventory: " .. inventoryText,
+        "Elfred scan count: " .. tostring(state.elfredScanCount or 0),
         "Last collector diagnostic: " .. tostring(state.elfredDiagnostic or "Waiting for first scan"),
         "Last general status: " .. tostring(state.lastLog or "None"),
         "Fruit requests total: " .. tostring(state.fruitRequests or 0),
@@ -2898,6 +2907,9 @@ end
 local function collectElfredChristmasCrops(now)
     if now - (state.lastElfredChristmasCollect or 0) < 1 then return end
     state.lastElfredChristmasCollect = now
+    state.elfredScanCount = (state.elfredScanCount or 0) + 1
+    state.elfredDiagnostic = "Elfred scan #" .. state.elfredScanCount
+        .. " | checking farm, ripe fruits, prompts, and Cobalt targets..."
     if not canCollect() then
         local inventoryText = state.inventoryKnown
             and (tostring(state.count) .. "/" .. tostring(state.capacity))
@@ -3059,6 +3071,27 @@ local function collectElfredChristmasCrops(now)
         .. (failed > 0 and (" | local errors: " .. failed) or "")
     state.lastLog = state.elfredDiagnostic
 end
+
+-- Run Elfred collection separately from the general automation loop. This
+-- prevents unrelated loop errors or long All-Ripe batches from starving Elfred.
+-- The protected call also turns collector exceptions into visible diagnostics.
+task.spawn(function()
+    while state.alive and gui.Parent do
+        if state.switches.elfredChristmasCollect then
+            if state.switches.allRipe then
+                state.elfredDiagnostic = "Delegated to Auto Collect All Ripe Fruits | no duplicate Elfred requests"
+            else
+                local ok, err = pcall(collectElfredChristmasCrops, os.clock())
+                if not ok then
+                    state.elfredDiagnostic = "Elfred scan error: " .. tostring(err)
+                    state.lastLog = state.elfredDiagnostic
+                    warn("[GAG Elfred Collector] " .. tostring(err))
+                end
+            end
+        end
+        task.wait(1)
+    end
+end)
 
 local function autoSellChristmasPlants(now)
     if not state.switches.christmasAutoSell then return end
@@ -3461,16 +3494,7 @@ task.spawn(function()
             state.inventoryKnown = false
         end
 
-        -- Update Elfred's mode/status before the potentially long All-Ripe
-        -- collection pass. Large farms can make collectAllRipe yield repeatedly,
-        -- which previously left the Elfred report stuck on "Waiting for first scan".
-        if state.switches.elfredChristmasCollect then
-            if state.switches.allRipe then
-                state.elfredDiagnostic = "Delegated to Auto Collect All Ripe Fruits | no duplicate Elfred requests"
-            else
-                collectElfredChristmasCrops(now)
-            end
-        end
+        -- Elfred collection runs in its own protected worker above.
 
         if state.switches.allRipe then
             collectAllRipe(now, false)
