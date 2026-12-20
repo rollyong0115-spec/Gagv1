@@ -2730,8 +2730,13 @@ local ELFRED_CHRISTMAS_CROP_NAMES = {
     ["Festive Peppermint Stick"] = true,
     ["Festive Jinglepine"] = true,
     ["Festive Frostspice"] = true,
+    ["Festive Amrillylias"] = true,
+    ["Festive Everfrost Antler"] = true,
+    ["Festive Little Helper Hat"] = true,
     ["Festive Nutcracker Grove"] = true,
     ["Festive North Star"] = true,
+    ["Festive Holly Blossom"] = true,
+    ["Festive Peppermint Delight"] = true,
     ["Holly Blossom"] = true,
     ["Peppermint Delight"] = true,
 }
@@ -2752,16 +2757,24 @@ local function isElfredChristmasCrop(plant)
         ["Peppermint Stick"] = true,
         ["Jinglepine"] = true,
         ["Frostspice"] = true,
+        ["Amrillylias"] = true,
+        ["Everfrost Antler"] = true,
+        ["Little Helper Hat"] = true,
         ["Nutcracker Grove"] = true,
         ["North Star"] = true,
+        ["Holly Blossom"] = true,
+        ["Peppermint Delight"] = true,
     }
     return aliases[withoutPrefix] == true
 end
 
+-- Per-instance cooldown, not a permanent collected cache. Some event crop
+-- Models are detached (Parent=nil) during the game's Collect request and the
+-- same instance can be reused when the plant regrows.
+local elfredLastAttemptByInstance = setmetatable({}, {__mode = "k"})
+local ELFRED_INSTANCE_RETRY = 8
+
 local function collectElfredChristmasCrops(now)
-    -- Match the main Auto Harvest collector: inspect each plant's Fruits folder
-    -- and use DoneGrowTime + Weight, rather than relying on a prompt that may
-    -- not be recreated/reset when a fruit regrows.
     if now - (state.lastElfredChristmasCollect or 0) < 3 then return end
     state.lastElfredChristmasCollect = now
     if not canCollect() then return end
@@ -2773,98 +2786,96 @@ local function collectElfredChristmasCrops(now)
     end
 
     local plants = getOwnPlants()
-    if not plants then
-        state.lastLog = "Elfred collector: own farm Plants_Physical not found"
-        return
+    local CollectionService = game:GetService("CollectionService")
+    local candidates, seen = {}, {}
+    local promptCount, nilMatchCount = 0, 0
+    local nilScanAvailable = false
+
+    local function addCandidate(crop)
+        if not crop or not crop:IsA("Model") then return end
+        if not isElfredChristmasCrop(crop) or seen[crop] then return end
+        local lastAttempt = elfredLastAttemptByInstance[crop] or -math.huge
+        if now - lastAttempt < ELFRED_INSTANCE_RETRY then return end
+        seen[crop] = true
+        candidates[#candidates + 1] = crop
     end
 
-    local serverTime = workspace:GetServerTimeNow()
-    local candidates, seen = {}, {}
-    local plantCount, fruitCount, ripeCount = 0, 0, 0
-
-    -- Main Auto Harvest sends the plant model containing its Fruits folder.
-    -- Keep Elfred restricted to the Christmas crop allowlist.
-    for _, plant in ipairs(plants:GetChildren()) do
-        if plant:IsA("Model") and isElfredChristmasCrop(plant) then
-            local fruits = plant:FindFirstChild("Fruits")
-            if fruits then
-                plantCount += 1
-                local hasRipeFruit = false
-                for _, fruit in ipairs(fruits:GetChildren()) do
-                    if fruit:IsA("Model") then
-                        fruitCount += 1
-                        local growTime = fruit:GetAttribute("DoneGrowTime")
-                        local weight = fruit:FindFirstChild("Weight")
-                        if type(growTime) == "number"
-                            and growTime <= serverTime
-                            and weight and weight:IsA("NumberValue")
-                            and weight.Value > 0 then
-                            ripeCount += 1
-                            hasRipeFruit = true
+    -- First follow the game's CollectController: a live, enabled CollectPrompt
+    -- identifies the crop Model to pass to Crops.Collect. Walk ancestors instead
+    -- of assuming the prompt hierarchy is always exactly Parent.Parent.
+    if plants then
+        local ok, taggedPrompts = pcall(function()
+            return CollectionService:GetTagged("CollectPrompt")
+        end)
+        if ok and type(taggedPrompts) == "table" then
+            for _, prompt in ipairs(taggedPrompts) do
+                if prompt:IsA("ProximityPrompt")
+                    and prompt.Enabled
+                    and prompt:IsDescendantOf(plants)
+                    and prompt:IsDescendantOf(workspace) then
+                    promptCount += 1
+                    local node = prompt.Parent
+                    while node and node ~= plants do
+                        if node:IsA("Model") and isElfredChristmasCrop(node) then
+                            addCandidate(node)
+                            break
                         end
+                        node = node.Parent
                     end
                 end
-                if hasRipeFruit and not seen[plant] then
-                    seen[plant] = true
-                    candidates[#candidates + 1] = plant
-                end
             end
         end
     end
 
-    -- Fallback for event crop models whose fruit readiness is exposed only
-    -- through the game's tagged CollectPrompt.
-    local promptCount = 0
-    if #candidates == 0 then
-        local CollectionService = game:GetService("CollectionService")
-        for _, prompt in ipairs(CollectionService:GetTagged("CollectPrompt")) do
-            if prompt:IsA("ProximityPrompt")
-                and prompt:IsDescendantOf(plants)
-                and prompt:IsDescendantOf(workspace)
-                and prompt.Enabled then
-                promptCount += 1
-                local crop = prompt.Parent and prompt.Parent.Parent
-                if crop and crop:IsA("Model")
-                    and crop:IsDescendantOf(plants)
-                    and isElfredChristmasCrop(crop)
-                    and crop:FindFirstChild("Variant")
-                    and not seen[crop] then
-                    seen[crop] = true
-                    candidates[#candidates + 1] = crop
+    -- Cobalt's captured request resolves the target through getnilinstances(),
+    -- so also scan those detached crop Models. Do not reuse DebugIds: they vary
+    -- between fruit instances and after regrowth.
+    if type(getnilinstances) == "function" then
+        local ok, objects = pcall(getnilinstances)
+        if ok and type(objects) == "table" then
+            nilScanAvailable = true
+            for _, object in ipairs(objects) do
+                if object and object:IsA("Model") and isElfredChristmasCrop(object) then
+                    nilMatchCount += 1
+                    addCandidate(object)
                 end
             end
         end
     end
 
     if #candidates == 0 then
-        state.lastLog = "Elfred scan: " .. plantCount .. " Christmas plant(s), "
-            .. fruitCount .. " fruit(s), " .. ripeCount .. " ripe; "
-            .. promptCount .. " fallback prompt(s), no targets"
+        state.lastLog = "Elfred scan | prompts: " .. promptCount
+            .. " | matching nil Models: " .. nilMatchCount
+            .. " | targets ready: 0"
+            .. (nilScanAvailable and "" or " | getnilinstances unavailable")
         return
     end
 
+    -- Match the captured Cobalt payload exactly: FireServer({cropModel}).
+    -- Send one target per call so one stale instance cannot invalidate a batch.
     local sent, failed = 0, 0
-    for _, plant in ipairs(candidates) do
+    for _, crop in ipairs(candidates) do
         if not state.alive or not state.switches.elfredChristmasCollect then break end
         if not canCollect() then break end
-        if plant and plant.Parent then
-            local ok, err = pcall(function()
-                collectRemote:FireServer({plant})
-            end)
-            if ok then
-                sent += 1
-                state.fruitRequests += 1
-            else
-                failed += 1
-                log("Elfred collect failed for " .. tostring(plant.Name) .. ": " .. tostring(err))
-            end
-            task.wait(0.15)
+
+        local ok, err = pcall(function()
+            collectRemote:FireServer({crop})
+        end)
+        if ok then
+            sent += 1
+            state.fruitRequests += 1
+            elfredLastAttemptByInstance[crop] = now
+        else
+            failed += 1
+            state.lastLog = "Elfred collect failed for " .. tostring(crop.Name)
+                .. ": " .. tostring(err)
         end
+        task.wait(0.15)
     end
 
-    state.lastLog = "Elfred scan: sent " .. sent .. "/" .. #candidates
-        .. " plant(s), " .. ripeCount .. " ripe fruit(s)"
-        .. (failed > 0 and (" | " .. failed .. " failed") or "")
+    state.lastLog = "Elfred collect | sent " .. sent .. "/" .. #candidates
+        .. " | prompts: " .. promptCount .. " | nil Models: " .. nilMatchCount
+        .. (failed > 0 and (" | failed: " .. failed) or "")
 end
 
 local function autoSellChristmasPlants(now)
