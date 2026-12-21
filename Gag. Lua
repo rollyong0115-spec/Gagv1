@@ -56,6 +56,7 @@ local state = {
     alive = true,
     startedAt = os.clock(),
     switches = {},
+    toggleButtons = {},
     connections = {},
     lastCollect = 0,
     lastAnubisCollect = 0,
@@ -459,10 +460,41 @@ local function addToggle(key, title, description, parent)
 
     state.switches[key] = false
     local toggleButton = button(row, "OFF", UDim2.new(1, -54, 0, 10), UDim2.fromOffset(46, 25))
+    state.toggleButtons[key] = toggleButton
     connect(toggleButton.MouseButton1Click, function()
         state.switches[key] = not state.switches[key]
         toggleButton.Text = state.switches[key] and "ON" or "OFF"
         toggleButton.BackgroundColor3 = state.switches[key] and colors.accent or colors.tile
+
+        -- Candy Cane Chase owns the character-movement slot. Auto Walk and
+        -- Auto TP are two movement strategies, never two concurrent workers.
+        if state.switches[key] and key == "autoCandyCaneChase" then
+            state.switches.autoCandyCaneTeleport = false
+            local other = state.toggleButtons.autoCandyCaneTeleport
+            if other then
+                other.Text = "OFF"
+                other.BackgroundColor3 = colors.tile
+            end
+            if type(state.candyCaneTeleportStop) == "function" then
+                pcall(state.candyCaneTeleportStop)
+            end
+            if updateCandyCaneTeleportStatus then
+                updateCandyCaneTeleportStatus("Paused | Auto Walk has exclusive Candy Cane movement priority.")
+            end
+        elseif state.switches[key] and key == "autoCandyCaneTeleport" then
+            state.switches.autoCandyCaneChase = false
+            local other = state.toggleButtons.autoCandyCaneChase
+            if other then
+                other.Text = "OFF"
+                other.BackgroundColor3 = colors.tile
+            end
+            if type(state.candyCaneStop) == "function" then
+                pcall(state.candyCaneStop)
+            end
+            if updateCandyCaneChaseStatus then
+                updateCandyCaneChaseStatus("Paused | Auto TP has exclusive Candy Cane movement priority.")
+            end
+        end
 
         if key == "allRipe" and state.switches[key] then
             -- Queue an immediate first scan instead of waiting for the previous
@@ -624,7 +656,7 @@ connect(elfredCopyReportButton.MouseButton1Click, function()
         "Auto Submit interval: 5 seconds",
         "Inventory: " .. inventoryText,
         "Elfred scan count: " .. tostring(state.elfredScanCount or 0),
-        "Elfred scan: 0.20s | retry: 0.75s | max batch: 30 crops | inter-batch gap: 0.08s",
+        "Elfred scan: 0.20s normal / 0.65s during Candy Cane | batch: 30 normal / 15 during chase | gap: 0.08s / 0.18s during chase",
         "Last collector diagnostic: " .. tostring(state.elfredDiagnostic or "Waiting for first scan"),
         "Last general status: " .. tostring(state.lastLog or "None"),
         "Fruit requests total: " .. tostring(state.fruitRequests or 0),
@@ -650,8 +682,8 @@ do
 -- The manual reward button remains separate from the walking worker.
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
-addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks live pickup points at WalkSpeed 60 while enabled; restores your previous speed when stopped.")
-addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Teleports to cane candidates and checks the server RainCollected counter after each stop.")
+addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Pathfinds to live pickup points and replans when a route is blocked or stuck.")
+addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Uses speed-limited short hops; switches to pathfinding around obstructions and checks server progress.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
 local CANDY_CANE_WALK_SPEED = 60
 
@@ -1791,85 +1823,209 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
     return targets
 end
 
+local function candyCaneMovementEnabled()
+    return state.switches.autoCandyCaneChase == true
+        or state.switches.autoCandyCaneTeleport == true
+end
+
+local function candyCaneMovementValid(humanoid, root, generation)
+    return generation == candyCaneRuntime.movementGeneration
+        and state.alive
+        and gui.Parent ~= nil
+        and candyCaneMovementEnabled()
+        and candyCaneData.active
+        and root and root.Parent
+        and humanoid and humanoid.Parent
+        and humanoid.Health > 0
+end
+
+-- Recompute the path after a blocked waypoint or a period with no movement.
+-- Never replace a failed path with a blind MoveTo through the obstruction.
 local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation)
     applyCandyCaneWalkSpeed(humanoid)
-    local path
-    local pathOK = pcall(function()
-        path = game:GetService("PathfindingService"):CreatePath({
-            AgentRadius = 2,
-            AgentHeight = 5,
-            AgentCanJump = true,
-            AgentCanClimb = true,
-            WaypointSpacing = 4,
-        })
-        path:ComputeAsync(root.Position, targetPosition)
-    end)
+    local lastReason = "No route found"
+    local maxReplans = 3
 
-    local waypoints = nil
-    if pathOK and path and path.Status == Enum.PathStatus.Success then
-        waypoints = path:GetWaypoints()
-    end
-
-    local destinations = {}
-    if waypoints and #waypoints > 1 then
-        for i = 2, #waypoints do
-            destinations[#destinations + 1] = waypoints[i].Position
-        end
-    else
-        destinations[1] = targetPosition
-    end
-
-    for _, destination in ipairs(destinations) do
-        if generation ~= candyCaneRuntime.movementGeneration
-            or not state.alive
-            or not state.switches.autoCandyCaneChase
-            or not candyCaneData.active
-            or not root.Parent
-            or not humanoid.Parent then
+    for planAttempt = 1, maxReplans do
+        if not candyCaneMovementValid(humanoid, root, generation) then
             return false, "Movement cancelled"
         end
+        if (root.Position - targetPosition).Magnitude <= 6 then
+            return true, "Already within pickup range"
+        end
 
-        if waypoints then
-            local waypoint = nil
-            for _, candidate in ipairs(waypoints) do
-                if (candidate.Position - destination).Magnitude < 0.1 then
-                    waypoint = candidate
-                    break
+        local path
+        local pathOK, pathError = pcall(function()
+            path = game:GetService("PathfindingService"):CreatePath({
+                AgentRadius = 2,
+                AgentHeight = 5,
+                AgentCanJump = true,
+                AgentCanClimb = true,
+                WaypointSpacing = 3,
+            })
+            path:ComputeAsync(root.Position, targetPosition)
+        end)
+
+        if not pathOK or not path or path.Status ~= Enum.PathStatus.Success then
+            lastReason = "Path computation failed"
+                .. (pathError and (": " .. tostring(pathError)) or "")
+            if planAttempt < maxReplans then task.wait(0.25) end
+        else
+            local waypoints = path:GetWaypoints()
+            if #waypoints < 2 then
+                lastReason = "Path returned no usable waypoints"
+                if planAttempt < maxReplans then task.wait(0.25) end
+            else
+                local blocked = false
+                local currentWaypointIndex = 2
+                local blockedConnection
+                pcall(function()
+                    blockedConnection = path.Blocked:Connect(function(blockedIndex)
+                        if blockedIndex >= currentWaypointIndex then
+                            blocked = true
+                        end
+                    end)
+                end)
+
+                local replanNeeded = false
+                for waypointIndex = 2, #waypoints do
+                    currentWaypointIndex = waypointIndex
+                    local waypoint = waypoints[waypointIndex]
+                    local destination = waypoint.Position
+
+                    if not candyCaneMovementValid(humanoid, root, generation) then
+                        if blockedConnection then pcall(function() blockedConnection:Disconnect() end) end
+                        return false, "Movement cancelled"
+                    end
+                    if waypoint.Action == Enum.PathWaypointAction.Jump then
+                        humanoid.Jump = true
+                    end
+
+                    humanoid:MoveTo(destination)
+                    local distance = (root.Position - destination).Magnitude
+                    local moveSpeed = math.max(tonumber(humanoid.WalkSpeed) or 16, 8)
+                    local deadline = os.clock() + math.clamp(distance / moveSpeed * 2.5 + 3, 4, 12)
+                    local lastProgressPosition = root.Position
+                    local lastProgressAt = os.clock()
+                    local jumpRecoveryTried = false
+                    local reachedWaypoint = false
+
+                    while os.clock() < deadline do
+                        if not candyCaneMovementValid(humanoid, root, generation) then
+                            if blockedConnection then pcall(function() blockedConnection:Disconnect() end) end
+                            return false, "Movement cancelled"
+                        end
+                        if blocked then
+                            lastReason = "Path blocked at waypoint " .. tostring(waypointIndex)
+                            replanNeeded = true
+                            break
+                        end
+
+                        local remaining = (root.Position - destination).Magnitude
+                        if remaining <= 4 then
+                            reachedWaypoint = true
+                            break
+                        end
+
+                        local now = os.clock()
+                        if (root.Position - lastProgressPosition).Magnitude >= 0.8 then
+                            lastProgressPosition = root.Position
+                            lastProgressAt = now
+                        elseif now - lastProgressAt >= 2.0 then
+                            if not jumpRecoveryTried then
+                                jumpRecoveryTried = true
+                                humanoid.Jump = true
+                                humanoid:MoveTo(destination)
+                                lastProgressAt = now
+                                lastProgressPosition = root.Position
+                            else
+                                lastReason = "Character stuck near waypoint " .. tostring(waypointIndex)
+                                replanNeeded = true
+                                break
+                            end
+                        end
+                        task.wait(0.1)
+                    end
+
+                    if not reachedWaypoint then
+                        if not replanNeeded then
+                            lastReason = "Waypoint timed out at " .. tostring(waypointIndex)
+                            replanNeeded = true
+                        end
+                        break
+                    end
                 end
-            end
-            if waypoint and waypoint.Action == Enum.PathWaypointAction.Jump then
-                humanoid.Jump = true
-            end
-        end
 
-        humanoid:MoveTo(destination)
-        local deadline = os.clock() + math.clamp(
-            (root.Position - destination).Magnitude / 10 + 3,
-            4,
-            12
-        )
-        local reached = false
-        while os.clock() < deadline do
-            if generation ~= candyCaneRuntime.movementGeneration
-                or not state.alive
-                or not state.switches.autoCandyCaneChase
-                or not candyCaneData.active
-                or not root.Parent
-                or not humanoid.Parent then
-                return false, "Movement cancelled"
+                if blockedConnection then
+                    pcall(function() blockedConnection:Disconnect() end)
+                end
+
+                if not replanNeeded then
+                    local targetDistance = (root.Position - targetPosition).Magnitude
+                    if targetDistance <= 7 then
+                        return true, "Reached"
+                    end
+                    lastReason = "Final approach needs a new path"
+                end
+                if planAttempt < maxReplans then task.wait(0.2) end
             end
-            if (root.Position - destination).Magnitude <= 4 then
-                reached = true
-                break
-            end
-            task.wait(0.15)
-        end
-        if not reached then
-            return false, "Path waypoint timeout"
         end
     end
 
-    return (root.Position - targetPosition).Magnitude <= 6, "Reached"
+    return false, lastReason .. " after " .. tostring(maxReplans) .. " path attempts"
+end
+
+-- The TP mode uses bounded 2-stud steps (about 40 studs/second), not one
+-- instantaneous CFrame jump. A raycast sends obstructed routes to pathfinding.
+local function moveCandyCaneSafeStep(humanoid, root, targetPosition, generation, targetInstance)
+    if not candyCaneMovementValid(humanoid, root, generation) then
+        return false, "Movement cancelled"
+    end
+    if (root.Position - targetPosition).Magnitude <= 6 then
+        return true, "Already near target"
+    end
+
+    local character = root:FindFirstAncestorOfClass("Model")
+    local exclude = {}
+    if character then exclude[#exclude + 1] = character end
+    local visuals = workspace:FindFirstChild("CandyCaneChaseVisuals")
+    if visuals then exclude[#exclude + 1] = visuals end
+    local chaseModel = workspace:FindFirstChild("CandyCaneChaseModel", true)
+    if chaseModel then exclude[#exclude + 1] = chaseModel end
+    if targetInstance and targetInstance:IsDescendantOf(workspace) then
+        exclude[#exclude + 1] = targetInstance
+    end
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = exclude
+    local rayOrigin = root.Position + Vector3.new(0, 1.5, 0)
+    local rayDirection = targetPosition - rayOrigin
+    local hit = workspace:Raycast(rayOrigin, rayDirection, params)
+    if hit then
+        return false, "Obstruction detected: " .. tostring(hit.Instance.Name)
+    end
+
+    local startPosition = root.Position
+    local startRotation = root.CFrame.Rotation
+    local distance = (targetPosition - startPosition).Magnitude
+    local steps = math.max(1, math.ceil(distance / 2))
+    for step = 1, steps do
+        if not candyCaneMovementValid(humanoid, root, generation) then
+            return false, "Movement cancelled"
+        end
+        local nextPosition = startPosition:Lerp(targetPosition, step / steps)
+        local moved, moveError = pcall(function()
+            root.CFrame = CFrame.new(nextPosition) * startRotation
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+        if not moved then
+            return false, "Safe-step movement failed: " .. tostring(moveError)
+        end
+        task.wait(0.05)
+    end
+
+    return (root.Position - targetPosition).Magnitude <= 7, "Safe-step route complete"
 end
 
 local function startCandyCaneCollector()
@@ -2054,6 +2210,8 @@ end
 
 state.candyCaneTeleportStop = function()
     candyCaneRuntime.teleportGeneration += 1
+    candyCaneRuntime.movementGeneration += 1
+    restoreCandyCaneWalkSpeed()
     candyCaneRuntime.teleporting = false
     candyCaneRuntime.teleportCurrentTarget = "Stopped"
     updateCandyCaneTeleportStatus("Auto TP stopped.")
@@ -2094,6 +2252,7 @@ local function startCandyCaneTeleportCollector()
 
     candyCaneRuntime.teleportGeneration += 1
     local generation = candyCaneRuntime.teleportGeneration
+    candyCaneRuntime.movementGeneration += 1
     candyCaneRuntime.teleporting = true
     candyCaneRuntime.teleportRainId = rainId
     candyCaneRuntime.teleportVisitedTargets = {}
@@ -2151,21 +2310,33 @@ local function startCandyCaneTeleportCollector()
                     task.wait(1)
                     continue
                 end
-                local teleportOK, teleportError = pcall(function()
-                    root.AssemblyLinearVelocity = Vector3.zero
-                    root.AssemblyAngularVelocity = Vector3.zero
-                    root.CFrame = CFrame.new(nextTarget.position)
-                end)
+                candyCaneRuntime.movementGeneration += 1
+                local movementGeneration = candyCaneRuntime.movementGeneration
+                local moveCallOK, moved, movementReason = pcall(function()
+                    local safeReached, safeReason = moveCandyCaneSafeStep(
+                        humanoid, root, nextTarget.position, movementGeneration, nextTarget.instance
+                    )
+                    if safeReached then
+                        return true, safeReason
+                    end
 
-                if not teleportOK then
-                    candyCaneRuntime.teleportUnconfirmed += 1
-                    candyCaneRuntime.teleportDiagnostic = "Teleport failed locally: "
-                        .. tostring(teleportError)
-                else
+                    local walked, walkReason = moveCandyCaneCharacter(
+                        humanoid, root, nextTarget.position, movementGeneration
+                    )
+                    if walked then
+                        return true, "Pathfinding fallback after " .. tostring(safeReason)
+                    end
+                    return false, tostring(safeReason) .. " | path fallback: " .. tostring(walkReason)
+                end)
+                local teleportOK = moveCallOK and moved == true
+                local teleportError = moveCallOK and movementReason or moved
+
+                local after = before
+                if teleportOK then
                     local deadline = os.clock() + 2.0
-                    local after = before
                     while os.clock() < deadline do
                         if generation ~= candyCaneRuntime.teleportGeneration
+                            or movementGeneration ~= candyCaneRuntime.movementGeneration
                             or not state.switches.autoCandyCaneTeleport
                             or not candyCaneData.active
                             or not root.Parent then
@@ -2175,27 +2346,27 @@ local function startCandyCaneTeleportCollector()
                         after = tonumber(candyCaneData.rainCollected)
                         if before and after and after > before then break end
                     end
-
-                    if before and after and after > before then
-                        local gained = after - before
-                        candyCaneRuntime.teleportCount += 1
-                        candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = 99
-                        candyCaneRuntime.teleportDiagnostic = "Server confirmed progress +"
-                            .. tostring(gained) .. " (" .. tostring(before)
-                            .. " -> " .. tostring(after) .. ")."
-                    else
-                        candyCaneRuntime.teleportUnconfirmed += 1
-                        local previousAttempts = tonumber(candyCaneRuntime.teleportVisitedTargets[nextTarget.key]) or 0
-                        candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = previousAttempts + 1
-                        candyCaneRuntime.teleportDiagnostic = previousAttempts + 1 < 2
-                            and "No progress yet; will retry this candidate once."
-                            or "No RainCollected increase after two attempts; candidate marked unconfirmed."
-                    end
                 end
 
-                if not teleportOK then
+                if before and after and after > before then
+                    local gained = after - before
+                    candyCaneRuntime.teleportCount += 1
+                    candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = 99
+                    candyCaneRuntime.teleportDiagnostic = "Server confirmed progress +"
+                        .. tostring(gained) .. " (" .. tostring(before)
+                        .. " -> " .. tostring(after) .. ")."
+                else
+                    candyCaneRuntime.teleportUnconfirmed += 1
                     local previousAttempts = tonumber(candyCaneRuntime.teleportVisitedTargets[nextTarget.key]) or 0
                     candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = previousAttempts + 1
+                    if not teleportOK then
+                        candyCaneRuntime.teleportDiagnostic = "Route failed: "
+                            .. tostring(teleportError)
+                    else
+                        candyCaneRuntime.teleportDiagnostic = previousAttempts + 1 < 2
+                            and "Reached the route endpoint; waiting for server pickup confirmation. Will retry once."
+                            or "No RainCollected increase after two attempts; candidate marked unconfirmed."
+                    end
                 end
                 updateCandyCaneTeleportStatus()
                 task.wait(0.8)
@@ -2210,6 +2381,7 @@ local function startCandyCaneTeleportCollector()
         end
 
         if generation == candyCaneRuntime.teleportGeneration then
+            restoreCandyCaneWalkSpeed()
             candyCaneRuntime.teleporting = false
             candyCaneRuntime.teleportCurrentTarget = "Route stopped"
             if not candyCaneData.active then
@@ -5039,6 +5211,23 @@ local ELFRED_PROMPT_RETRY_SECONDS = 0.75
 local ELFRED_MAX_BATCH_SIZE = 30
 local ELFRED_REQUEST_GAP = 0.08
 
+-- Elfred collection does not move the character. When Candy Cane Chase owns
+-- movement, Elfred remains active but yields some scan/batch pressure to it.
+local function getElfredScanInterval()
+    return (state.switches.autoCandyCaneChase or state.switches.autoCandyCaneTeleport)
+        and 0.65 or ELFRED_SCAN_INTERVAL
+end
+
+local function getElfredBatchLimit()
+    return (state.switches.autoCandyCaneChase or state.switches.autoCandyCaneTeleport)
+        and math.min(ELFRED_MAX_BATCH_SIZE, 15) or ELFRED_MAX_BATCH_SIZE
+end
+
+local function getElfredRequestGap()
+    return (state.switches.autoCandyCaneChase or state.switches.autoCandyCaneTeleport)
+        and 0.18 or ELFRED_REQUEST_GAP
+end
+
 local function getElfredFreshRipeFruits(plant, serverTime, now)
     local fruitsFolder = plant and plant:FindFirstChild("Fruits")
     if not fruitsFolder then return nil, false, 0 end
@@ -5067,7 +5256,7 @@ local function getElfredFreshRipeFruits(plant, serverTime, now)
 end
 
 local function collectElfredChristmasCrops(now)
-    if now - (state.lastElfredChristmasCollect or 0) < ELFRED_SCAN_INTERVAL then return end
+    if now - (state.lastElfredChristmasCollect or 0) < getElfredScanInterval() then return end
     state.lastElfredChristmasCollect = now
     state.elfredScanCount = (state.elfredScanCount or 0) + 1
     state.elfredDiagnostic = "Elfred scan #" .. state.elfredScanCount
@@ -5201,7 +5390,8 @@ local function collectElfredChristmasCrops(now)
 
         local batchTargets = {}
         local batchEntries = {}
-        local batchEnd = math.min(batchStart + ELFRED_MAX_BATCH_SIZE - 1, #candidates)
+        local batchLimit = getElfredBatchLimit()
+        local batchEnd = math.min(batchStart + batchLimit - 1, #candidates)
         for index = batchStart, batchEnd do
             local entry = candidates[index]
             if typeof(entry.target) == "Instance" then
@@ -5239,7 +5429,7 @@ local function collectElfredChristmasCrops(now)
 
         batchStart = batchEnd + 1
         if batchStart <= #candidates then
-            task.wait(ELFRED_REQUEST_GAP)
+            task.wait(getElfredRequestGap())
         end
     end
 
@@ -5275,7 +5465,7 @@ task.spawn(function()
                 end
             end
         end
-        task.wait(ELFRED_SCAN_INTERVAL)
+        task.wait(getElfredScanInterval())
     end
 end)
 
