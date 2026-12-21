@@ -680,6 +680,12 @@ local candyCaneData = {
     effectRemoteFound = false,
     notificationRemoteFound = false,
     worldCandidates = {},
+    rainDataSourcePath = "Not found",
+    rainDataLastChanged = "Never",
+    rainDataLastRaw = "",
+    rainDataDropCount = 0,
+    rainDataSignalLog = {},
+    rainDataWatchedObject = nil,
 }
 local candyCaneStatus = hint("CANDY CANE CHASE | Monitor OFF | Waiting for event data.", 86)
 local candyCaneWorldStatus = hint("WORLD SCAN | Not scanned. Scan during a Candy Cane rain.", 34)
@@ -1048,6 +1054,189 @@ connect(workspace.DescendantAdded, function(object)
     end
 end)
 
+
+local function findCandyCaneRainDataObject()
+    local dataRoot = RS:FindFirstChild("Data")
+    local eventsRoot = dataRoot and dataRoot:FindFirstChild("Events")
+    local christmasRoot = eventsRoot and eventsRoot:FindFirstChild("Christmas2026Event")
+    local rainObject = christmasRoot and christmasRoot:FindFirstChild("CandyCaneRain")
+    if rainObject then return rainObject, rainObject:GetFullName() end
+    local fallback = RS:FindFirstChild("CandyCaneRain", true)
+    if fallback then return fallback, fallback:GetFullName() end
+    return nil, "ReplicatedStorage/Data/Events/Christmas2026Event/CandyCaneRain not found"
+end
+
+local function candyCaneRawValue(value)
+    if type(value) == "string" then return string.format("%q", value) end
+    return tostring(value)
+end
+
+local function candyCaneTraceGroundY(x, z)
+    local localPlayer = game:GetService("Players").LocalPlayer
+    local character = localPlayer and localPlayer.Character
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = character and {character} or {}
+    local hit
+    local ok = pcall(function()
+        hit = workspace:Raycast(Vector3.new(x, 1000, z), Vector3.new(0, -2000, 0), params)
+    end)
+    if ok and hit then
+        return hit.Position.Y, hit.Instance and hit.Instance:GetFullName() or "unknown ground"
+    end
+    return nil, "No ground hit"
+end
+
+local function candyCaneFormatDrop(drop, index)
+    if type(drop) ~= "table" then
+        return "Drop[" .. tostring(index) .. "] type=" .. type(drop) .. " value=" .. tostring(drop)
+    end
+    local fields = {}
+    for i = 1, math.min(#drop, 8) do
+        fields[#fields + 1] = tostring(i) .. "=" .. candyCaneRawValue(drop[i])
+    end
+    local raw = "Drop[" .. tostring(index) .. "] {" .. table.concat(fields, ", ") .. "}"
+    if #drop == 3 then
+        local timestamp, x, z = tonumber(drop[1]), tonumber(drop[2]), tonumber(drop[3])
+        if timestamp and x and z then
+            local groundY, groundName = candyCaneTraceGroundY(x, z)
+            raw = raw .. string.format(
+                " | possible [UnixTime, X, Z] => UTC %s | X=%.2f Z=%.2f | GroundY=%s | Ground=%s",
+                os.date("!%Y-%m-%d %H:%M:%S", math.floor(timestamp)), x, z,
+                groundY and string.format("%.2f", groundY) or "unknown", tostring(groundName)
+            )
+        end
+    elseif #drop >= 4 then
+        local timestamp = tonumber(drop[1])
+        local x, y, z = tonumber(drop[2]), tonumber(drop[3]), tonumber(drop[4])
+        if timestamp and x and y and z then
+            raw = raw .. string.format(
+                " | possible [UnixTime, X, Y, Z] => UTC %s | XYZ %.2f, %.2f, %.2f",
+                os.date("!%Y-%m-%d %H:%M:%S", math.floor(timestamp)), x, y, z
+            )
+        end
+    end
+    return raw
+end
+
+local function installCandyCaneRainDataWatcher(object)
+    if not object or candyCaneData.rainDataWatchedObject == object then return end
+    candyCaneData.rainDataWatchedObject = object
+    for _, attributeName in ipairs({"RainData", "RainId", "RewardCost"}) do
+        local ok, signal = pcall(function()
+            return object:GetAttributeChangedSignal(attributeName)
+        end)
+        if ok and signal then
+            connect(signal, function()
+                local value
+                pcall(function() value = object:GetAttribute(attributeName) end)
+                table.insert(candyCaneData.rainDataSignalLog,
+                    os.date("%H:%M:%S") .. " | " .. attributeName .. " changed | "
+                    .. string.sub(candyCaneRawValue(value), 1, 900))
+                while #candyCaneData.rainDataSignalLog > 20 do
+                    table.remove(candyCaneData.rainDataSignalLog, 1)
+                end
+                candyCaneData.rainDataLastChanged = os.date("%Y-%m-%d %H:%M:%S")
+                if attributeName == "RainId" and value ~= nil and tostring(value) ~= "" then
+                    candyCaneData.rainId = tostring(value)
+                end
+            end)
+        end
+    end
+end
+
+local function appendCandyCaneRainDataTrace(lines)
+    table.insert(lines, "")
+    table.insert(lines, "=== REPLICATEDSTORAGE CANDY CANE RAIN DATA ===")
+    local rainObject, sourcePath = findCandyCaneRainDataObject()
+    candyCaneData.rainDataSourcePath = sourcePath
+    if not rainObject then
+        table.insert(lines, "Source: " .. tostring(sourcePath))
+        return
+    end
+
+    installCandyCaneRainDataWatcher(rainObject)
+    table.insert(lines, "Source: " .. rainObject:GetFullName())
+    table.insert(lines, "Class: " .. rainObject.ClassName)
+
+    local attributes = {}
+    local attrOK, attrError = pcall(function() attributes = rainObject:GetAttributes() end)
+    if not attrOK then
+        table.insert(lines, "GetAttributes failed: " .. tostring(attrError))
+        return
+    end
+    local names = {}
+    for key in pairs(attributes) do names[#names + 1] = tostring(key) end
+    table.sort(names)
+    table.insert(lines, "Attributes: " .. (#names > 0 and table.concat(names, ", ") or "None"))
+
+    local rainId, rewardCost, rainData = attributes.RainId, attributes.RewardCost, attributes.RainData
+    if rainId ~= nil then
+        candyCaneData.rainId = tostring(rainId)
+        table.insert(lines, "RainId: " .. tostring(rainId))
+    else
+        table.insert(lines, "RainId: attribute missing")
+    end
+    table.insert(lines, "RewardCost: " .. tostring(rewardCost))
+    table.insert(lines, "RainData type: " .. type(rainData))
+    table.insert(lines, "RainData last changed: " .. tostring(candyCaneData.rainDataLastChanged))
+
+    if type(rainData) == "string" then
+        candyCaneData.rainDataLastRaw = rainData
+        table.insert(lines, "RainData string length: " .. tostring(#rainData))
+        table.insert(lines, "RainData raw preview: " .. string.sub(rainData, 1, 5000)
+            .. (#rainData > 5000 and " ...[TRUNCATED]" or ""))
+        local decodeOK, decoded = pcall(function() return HttpService:JSONDecode(rainData) end)
+        if not decodeOK then
+            table.insert(lines, "JSONDecode ERROR: " .. tostring(decoded))
+            candyCaneData.rainDataDropCount = 0
+        elseif type(decoded) ~= "table" then
+            table.insert(lines, "Decoded RainData is not a table: " .. type(decoded))
+            candyCaneData.rainDataDropCount = 0
+        else
+            local rootKeys = {}
+            for key, value in pairs(decoded) do rootKeys[#rootKeys + 1] = tostring(key) .. ":" .. type(value) end
+            table.sort(rootKeys)
+            table.insert(lines, "Decoded root keys: " .. table.concat(rootKeys, ", "))
+            local drops = decoded.Drops or decoded.drops
+            if type(drops) ~= "table" then
+                table.insert(lines, "Drops field missing or not a table; type=" .. type(drops))
+                candyCaneData.rainDataDropCount = 0
+            else
+                local count = #drops
+                candyCaneData.rainDataDropCount = count
+                table.insert(lines, "Drops count: " .. tostring(count))
+                for i = 1, math.min(count, 120) do
+                    table.insert(lines, candyCaneFormatDrop(drops[i], i))
+                end
+                if count > 120 then table.insert(lines, "Remaining drops omitted: " .. tostring(count - 120)) end
+                if count > 0 then
+                    local first = drops[1]
+                    table.insert(lines, "First drop Lua type: " .. type(first)
+                        .. " | array length: " .. tostring(type(first) == "table" and #first or 0))
+                end
+            end
+            for key, value in pairs(decoded) do
+                if key ~= "Drops" and key ~= "drops" then
+                    table.insert(lines, "RainData." .. tostring(key) .. " = " .. candyCaneRawValue(value))
+                end
+            end
+        end
+    elseif rainData ~= nil then
+        table.insert(lines, "RainData value: " .. candyCaneRawValue(rainData))
+    else
+        table.insert(lines, "RainData attribute missing")
+        candyCaneData.rainDataDropCount = 0
+    end
+
+    table.insert(lines, "Recent attribute-change signals:")
+    if #candyCaneData.rainDataSignalLog == 0 then
+        table.insert(lines, "  None captured since this hub started watching.")
+    else
+        for _, entry in ipairs(candyCaneData.rainDataSignalLog) do table.insert(lines, "  " .. entry) end
+    end
+end
+
 local function scanCandyCaneWorldObjects()
     if candyCaneData.active then startCandyCaneLiveTracking() end
     local lines = {
@@ -1061,6 +1250,7 @@ local function scanCandyCaneWorldObjects()
         "=== OBJECTS WITH CANDY/CANE IN NAME ===",
     }
     candyCaneData.worldCandidates = {}
+    appendCandyCaneRainDataTrace(lines)
     local checked = 0
     local scanOK, scanError = pcall(function()
         local world = game:GetService("Workspace")
@@ -1186,7 +1376,7 @@ local candyCaneControls = make("Frame", {
     Size = UDim2.new(1, -5, 0, 32),
     BackgroundTransparency = 1,
 }, content)
-local candyCaneScanButton = button(candyCaneControls, "SCAN WORLD", UDim2.fromOffset(0, 0), UDim2.new(0.5, -4, 1, 0), colors.tile)
+local candyCaneScanButton = button(candyCaneControls, "SCAN WORLD + DATA", UDim2.fromOffset(0, 0), UDim2.new(0.5, -4, 1, 0), colors.tile)
 local candyCaneCopyButton = button(candyCaneControls, "COPY REPORT", UDim2.new(0.5, 0, 0, 0), UDim2.new(0.5, -1, 1, 0), colors.tile)
 local candyCaneClaimButton = button(content, "CLAIM CHASE REWARD", UDim2.fromOffset(0, 0), UDim2.new(1, -5, 0, 28), colors.accent)
 
