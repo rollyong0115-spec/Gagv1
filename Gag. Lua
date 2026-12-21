@@ -2017,6 +2017,95 @@ local function moveCandyCaneSafeStep(humanoid, root, targetPosition, generation,
     return (root.Position - targetPosition).Magnitude <= 7, "Safe-step route complete"
 end
 
+-- Prefer the same game-owned movement module used by TeleportUIController.
+-- Its call signature is (LocalPlayer, destination CFrame, destination label).
+-- If the game module rejects an arbitrary pickup coordinate, try the standalone
+-- character PivotTo method, then retain the existing safe-step/pathfinding route.
+local candyCaneTeleportPlayerFunction = nil
+local candyCaneTeleportPlayerLoadAttempted = false
+
+local function tryCandyCaneGameTeleport(root, targetPosition, generation)
+    if not candyCaneTeleportPlayerLoadAttempted then
+        candyCaneTeleportPlayerLoadAttempted = true
+        local modules = RS:FindFirstChild("Modules")
+        local teleportModule = modules and modules:FindFirstChild("TeleportPlayer")
+        if teleportModule and teleportModule:IsA("ModuleScript") then
+            local requireOK, returned = pcall(require, teleportModule)
+            if requireOK and type(returned) == "function" then
+                candyCaneTeleportPlayerFunction = returned
+            elseif not requireOK then
+                return false, "TeleportPlayer module load failed: " .. tostring(returned)
+            else
+                return false, "TeleportPlayer module did not return a function"
+            end
+        else
+            return false, "ReplicatedStorage.Modules.TeleportPlayer not found"
+        end
+    end
+
+    if type(candyCaneTeleportPlayerFunction) ~= "function" then
+        return false, "TeleportPlayer function unavailable"
+    end
+    if not root or not root.Parent then
+        return false, "HumanoidRootPart unavailable"
+    end
+
+    local destination = CFrame.new(targetPosition) * root.CFrame.Rotation
+    local callOK, callError = pcall(
+        candyCaneTeleportPlayerFunction,
+        player,
+        destination,
+        "Candy Cane"
+    )
+    if not callOK then
+        return false, "TeleportPlayer call failed: " .. tostring(callError)
+    end
+
+    local deadline = os.clock() + 2.0
+    while os.clock() < deadline do
+        if not root.Parent or generation ~= candyCaneRuntime.movementGeneration then
+            return false, "TeleportPlayer check cancelled"
+        end
+        if (root.Position - targetPosition).Magnitude <= 12 then
+            return true, "Game TeleportPlayer reached target"
+        end
+        task.wait(0.05)
+    end
+
+    return false, "TeleportPlayer call returned but target position was not confirmed"
+end
+
+local function tryCandyCanePivotTo(character, root, targetPosition, generation)
+    if not character or not character.Parent or not root or not root.Parent then
+        return false, "Character/RootPart unavailable"
+    end
+    if generation ~= candyCaneRuntime.movementGeneration then
+        return false, "PivotTo cancelled"
+    end
+
+    local targetCFrame = CFrame.new(targetPosition) * root.CFrame.Rotation
+    local pivotOK, pivotError = pcall(function()
+        character:PivotTo(targetCFrame)
+    end)
+    if not pivotOK then
+        return false, "Character PivotTo failed: " .. tostring(pivotError)
+    end
+
+    local deadline = os.clock() + 0.9
+    while os.clock() < deadline do
+        if not root.Parent or generation ~= candyCaneRuntime.movementGeneration then
+            return false, "PivotTo check cancelled"
+        end
+        if (root.Position - targetPosition).Magnitude <= 12 then
+            return true, "Character PivotTo reached target"
+        end
+        task.wait(0.05)
+    end
+
+    return false, "PivotTo was not confirmed; " ..
+        string.format("%.1f studs away", (root.Position - targetPosition).Magnitude)
+end
+
 local function startCandyCaneCollector()
     if not state.alive or not state.switches.autoCandyCaneChase then return end
     if state.switches.autoCandyCaneTeleport then
@@ -2481,11 +2570,34 @@ local function startCandyCaneTeleportCollector()
                 candyCaneRuntime.movementGeneration += 1
                 local movementGeneration = candyCaneRuntime.movementGeneration
                 local moveCallOK, moved, movementReason = pcall(function()
+                    -- Try the game's own teleport module first. This removes the
+                    -- old near-target-only behavior when the module accepts the
+                    -- RainData CFrame as a destination.
+                    local gameReached, gameReason = tryCandyCaneGameTeleport(
+                        root, nextTarget.position, movementGeneration
+                    )
+                    if gameReached then
+                        return true, gameReason
+                    end
+
+                    -- Use the same character:PivotTo approach as the standalone
+                    -- test, without its 22-stud distance gate. Confirm locally
+                    -- before considering the move complete.
+                    local pivotReached, pivotReason = tryCandyCanePivotTo(
+                        character, root, nextTarget.position, movementGeneration
+                    )
+                    if pivotReached then
+                        return true, pivotReason .. " | " .. tostring(gameReason)
+                    end
+
+                    -- Preserve the existing safer movement fallbacks for game
+                    -- versions that reject arbitrary TeleportPlayer/PivotTo calls.
                     local safeReached, safeReason = moveCandyCaneSafeStep(
                         humanoid, root, nextTarget.position, movementGeneration, nextTarget.instance
                     )
                     if safeReached then
-                        return true, safeReason
+                        return true, safeReason .. " | teleport fallbacks: "
+                            .. tostring(gameReason) .. " | " .. tostring(pivotReason)
                     end
 
                     local walked, walkReason = moveCandyCaneCharacter(
@@ -2494,7 +2606,10 @@ local function startCandyCaneTeleportCollector()
                     if walked then
                         return true, "Pathfinding fallback after " .. tostring(safeReason)
                     end
-                    return false, tostring(safeReason) .. " | path fallback: " .. tostring(walkReason)
+                    return false, tostring(gameReason)
+                        .. " | " .. tostring(pivotReason)
+                        .. " | safe-step: " .. tostring(safeReason)
+                        .. " | path fallback: " .. tostring(walkReason)
                 end)
                 local teleportOK = moveCallOK and moved == true
                 local teleportError = moveCallOK and movementReason or moved
