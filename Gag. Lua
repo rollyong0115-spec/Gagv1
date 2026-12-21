@@ -683,7 +683,7 @@ do
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
 addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Pathfinds to live pickup points and replans when a route is blocked or stuck.")
-addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Uses speed-limited short hops; switches to pathfinding around obstructions and checks server progress.")
+addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Uses timed RainData targets; live pickup models take priority.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
 local CANDY_CANE_WALK_SPEED = 60
 
@@ -1580,6 +1580,8 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "Teleport stops: " .. tostring(candyCaneRuntime.teleportCount),
         "Teleport unconfirmed: " .. tostring(candyCaneRuntime.teleportUnconfirmed),
         "Teleport candidates: " .. tostring(candyCaneRuntime.teleportTargetsTotal),
+        "Teleport live visuals: " .. tostring(candyCaneRuntime.teleportLiveTargets or 0),
+        "Teleport RainData predictions: " .. tostring(candyCaneRuntime.teleportPredictedTargets or 0),
         "Teleport target: " .. tostring(candyCaneRuntime.teleportCurrentTarget),
         "Teleport status: " .. tostring(candyCaneRuntime.teleportDiagnostic),
         "Collection Window Open: " .. tostring(candyCaneData.active),
@@ -2189,10 +2191,180 @@ end)
 
 
 local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character, humanoid, root)
-    local targets = getCandyCaneMovementTargets(
+    local rainId = tostring(candyCaneData.rainId or "Unknown")
+    local visualsFolder = workspace:FindFirstChild("CandyCaneChaseVisuals")
+    local targets = {}
+
+    -- When the controller's visual folder is unavailable, use the existing
+    -- timestamp/lifetime-filtered RainData fallback. Preserve any visual-seen
+    -- markers so a previously observed-and-removed cane is not resurrected.
+    if not visualsFolder then
+        targets = getCandyCaneMovementTargets(
+            canesContainer, chaseModel, character, humanoid, root
+        )
+        for i = #targets, 1, -1 do
+            local target = targets[i]
+            local dropIndex = tonumber(tostring(target.key):match(":drop:(%d+)$"))
+            if dropIndex and candyCaneRuntime.teleportVisitedTargets[
+                "__visualSeen:" .. tostring(dropIndex)
+            ] then
+                table.remove(targets, i)
+            else
+                target.priority = 1
+                target.predicted = true
+                if dropIndex then
+                    local drop = candyCaneData.rainDrops[dropIndex]
+                    local dropAt = type(drop) == "table" and tonumber(drop[1]) or nil
+                    if dropAt then
+                        target.expiresAt = dropAt
+                            + (tonumber(candyCaneData.rainDataFall) or 1.4)
+                            + (tonumber(candyCaneData.rainDataLifetime) or 45)
+                    end
+                end
+            end
+        end
+        candyCaneRuntime.teleportLiveTargets = 0
+        candyCaneRuntime.teleportPredictedTargets = #targets
+        return targets, "RainData timestamp/lifetime fallback | visual folder unavailable"
+    end
+
+    -- First add every currently visible FloatingCollectable. The model's live
+    -- position overrides the scheduled X/Z point for the same drop.
+    local liveTargets = getCandyCaneMovementTargets(
         canesContainer, chaseModel, character, humanoid, root
     )
-    return targets, "Shared live Workspace spawn watcher"
+    local matchedDrops = {}
+    local drops = candyCaneData.rainDrops or {}
+    local matchRadius = 20
+
+    for _, target in ipairs(liveTargets) do
+        target.priority = 2
+        target.predicted = false
+        local bestIndex, bestGap = nil, math.huge
+        for index, drop in ipairs(drops) do
+            if not matchedDrops[index] and type(drop) == "table" then
+                local x, z = tonumber(drop[2]), tonumber(drop[3])
+                if x and z then
+                    local dx = target.position.X - x
+                    local dz = target.position.Z - z
+                    local gap = math.sqrt(dx * dx + dz * dz)
+                    if gap < bestGap then
+                        bestGap = gap
+                        bestIndex = index
+                    end
+                end
+            end
+        end
+
+        if bestIndex and bestGap <= matchRadius then
+            matchedDrops[bestIndex] = true
+            target.key = rainId .. ":drop:" .. tostring(bestIndex)
+            target.name = "Candy Cane #" .. tostring(bestIndex)
+            target.dropIndex = bestIndex
+            target.source = "Live FloatingCollectable visual (RainData matched)"
+
+            local marker = "__visualSeen:" .. tostring(bestIndex)
+            if not candyCaneRuntime.teleportVisitedTargets[marker] then
+                -- If the prediction was already tried while the client model
+                -- was replicating, give the newly confirmed live model a fresh
+                -- attempt. Do not reset server-confirmed entries (value 99).
+                local attempts = tonumber(
+                    candyCaneRuntime.teleportVisitedTargets[target.key]
+                ) or 0
+                if attempts > 0 and attempts < 99 then
+                    candyCaneRuntime.teleportVisitedTargets[target.key] = 0
+                end
+            end
+            candyCaneRuntime.teleportVisitedTargets[marker] = true
+        end
+    end
+
+    for _, target in ipairs(liveTargets) do
+        targets[#targets + 1] = target
+    end
+
+    -- RainData is a short-window predictor while visuals are available. It
+    -- covers the timestamp/fall interval plus a replication grace period;
+    -- after a matching live model has been seen, its later disappearance
+    -- suppresses this prediction for the rest of the rain.
+    local serverNow = workspace:GetServerTimeNow()
+    local fallTime = math.max(tonumber(candyCaneData.rainDataFall) or 1.4, 0.1)
+    local lifetime = math.max(tonumber(candyCaneData.rainDataLifetime) or 45, 1)
+    local replicationGrace = math.min(lifetime, 12)
+
+    for index, drop in ipairs(drops) do
+        if type(drop) == "table"
+            and not matchedDrops[index]
+            and not candyCaneRuntime.teleportVisitedTargets[
+                "__visualSeen:" .. tostring(index)
+            ] then
+            local dropAt = tonumber(drop[1])
+            local x = tonumber(drop[2])
+            local z = tonumber(drop[3])
+            local key = rainId .. ":drop:" .. tostring(index)
+            local attempts = tonumber(candyCaneRuntime.teleportVisitedTargets[key]) or 0
+
+            if dropAt and x and z
+                and attempts < 2
+                and serverNow >= dropAt - 0.75
+                and serverNow <= dropAt + fallTime + replicationGrace
+                and (Vector3.new(x, root.Position.Y, z) - root.Position).Magnitude <= 1200 then
+
+                -- Do not add a predicted duplicate when an unlabelled live
+                -- model is already sitting at nearly the same X/Z position.
+                local nearbyLive = false
+                for _, liveTarget in ipairs(liveTargets) do
+                    local dx = liveTarget.position.X - x
+                    local dz = liveTarget.position.Z - z
+                    if (dx * dx + dz * dz) <= (matchRadius * matchRadius) then
+                        nearbyLive = true
+                        break
+                    end
+                end
+
+                if not nearbyLive then
+                    local exclude = {character, visualsFolder}
+                    if chaseModel then exclude[#exclude + 1] = chaseModel end
+                    local params = RaycastParams.new()
+                    params.FilterType = Enum.RaycastFilterType.Exclude
+                    params.FilterDescendantsInstances = exclude
+
+                    local ground
+                    pcall(function()
+                        ground = workspace:Raycast(
+                            Vector3.new(x, math.max(tonumber(candyCaneData.rainDataY) or 0, 0) + 1000, z),
+                            Vector3.new(0, -3000, 0),
+                            params
+                        )
+                    end)
+
+                    local groundY = ground and ground.Position.Y
+                        or tonumber(candyCaneData.rainDataY)
+                    if groundY then
+                        targets[#targets + 1] = {
+                            key = key,
+                            position = Vector3.new(
+                                x,
+                                groundY + humanoid.HipHeight + (root.Size.Y * 0.5) + 0.25,
+                                z
+                            ),
+                            name = "Candy Cane #" .. tostring(index),
+                            source = "RainData timed prediction (waiting for live visual)",
+                            instance = visualsFolder,
+                            priority = 1,
+                            predicted = true,
+                            dropIndex = index,
+                            expiresAt = dropAt + fallTime + lifetime,
+                        }
+                    end
+                end
+            end
+        end
+    end
+
+    candyCaneRuntime.teleportLiveTargets = #liveTargets
+    candyCaneRuntime.teleportPredictedTargets = #targets - #liveTargets
+    return targets, "Live visuals priority + timestamp-aware RainData predictions"
 end
 
 state.candyCaneTeleportStop = function()
@@ -2272,12 +2444,23 @@ local function startCandyCaneTeleportCollector()
 
             local nextTarget
             local nextDistance = math.huge
+            local nextPriority = -math.huge
+            local nextExpiry = math.huge
             for _, target in ipairs(targets) do
                 local attempts = tonumber(candyCaneRuntime.teleportVisitedTargets[target.key]) or 0
                 if attempts < 2 and target.instance and target.instance.Parent then
                     local distance = (root.Position - target.position).Magnitude
-                    if distance < nextDistance then
+                    local priority = tonumber(target.priority) or 1
+                    local expiry = tonumber(target.expiresAt) or math.huge
+                    local isBetter = priority > nextPriority
+                        or (priority == nextPriority and priority >= 2 and distance < nextDistance)
+                        or (priority == nextPriority and priority < 2
+                            and (expiry < nextExpiry
+                                or (expiry == nextExpiry and distance < nextDistance)))
+                    if isBetter then
                         nextDistance = distance
+                        nextPriority = priority
+                        nextExpiry = expiry
                         nextTarget = target
                     end
                 end
@@ -2287,6 +2470,7 @@ local function startCandyCaneTeleportCollector()
                 candyCaneRuntime.teleportCurrentTarget = nextTarget.name
                     .. " @ " .. nextTarget.key
                 candyCaneRuntime.teleportDiagnostic = sourceLabel
+                    .. " | " .. (nextTarget.predicted and "predicted drop" or "live pickup")
                     .. " | teleporting to candidate; checking server progress."
                 updateCandyCaneTeleportStatus()
 
