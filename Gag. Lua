@@ -1726,9 +1726,9 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
             position.Z
         )
 
-        local key = tostring(math.floor(position.X / 2 + 0.5))
-            .. ":" .. tostring(math.floor(position.Y / 2 + 0.5))
-            .. ":" .. tostring(math.floor(position.Z / 2 + 0.5))
+        -- Model identity is more reliable than a rounded coordinate: a cane
+        -- can disappear locally as soon as the controller collects/cleans it.
+        local key = tostring(object)
         if seen[key] then return end
         seen[key] = true
 
@@ -1741,26 +1741,28 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
         }
     end
 
-    -- Prefer the authoritative landing coordinates when RainData is available.
-    -- Use moving model positions only as a fallback when RainData is missing.
-    if type(candyCaneData.rainDrops) ~= "table" or #candyCaneData.rainDrops == 0 then
-        for instance, info in pairs(candyCaneLiveCandidates) do
-            if instance and instance.Parent then
-                addTarget(instance, info.source)
-            else
-                candyCaneLiveCandidates[instance] = nil
+    -- PRIMARY SOURCE: the live client-created pickup models. They are the
+    -- actual objects the player can approach, and disappear when collected,
+    -- expired, or cleaned up. Do not keep chasing their old RainData entries.
+    local visualsFolder = workspace:FindFirstChild("CandyCaneChaseVisuals")
+    if visualsFolder then
+        for _, object in ipairs(visualsFolder:GetDescendants()) do
+            if object:IsA("Model")
+                and string.lower(object.Name) == "floatingcollectable" then
+                addTarget(object, "Live FloatingCollectable visual")
             end
         end
+        -- If the folder exists but currently has no live models, wait for the
+        -- next visual spawn instead of chasing stale coordinates from RainData.
+        return targets
     end
 
-    -- The controller's RainData records are {DropAt, X, Z}. These are the
-    -- authoritative landing coordinates; the old static CandyCanes map model
-    -- is deliberately not used as a pickup source.
+    -- FALLBACK ONLY: use scheduled RainData landing coordinates if the live
+    -- visual folder is not present in this client session.
     local eventFolder = findCandyCaneRainDataObject()
     local serverNow = workspace:GetServerTimeNow()
     local fallTime = math.max(tonumber(candyCaneData.rainDataFall) or 1.4, 0.1)
     local lifetime = math.max(tonumber(candyCaneData.rainDataLifetime) or 45, 1)
-    local visualsFolder = workspace:FindFirstChild("CandyCaneChaseVisuals")
 
     for index, drop in ipairs(candyCaneData.rainDrops or {}) do
         if type(drop) == "table" then
@@ -1773,7 +1775,6 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
                 and (Vector3.new(x, root.Position.Y, z) - root.Position).Magnitude <= 1200 then
 
                 local exclude = {character}
-                if visualsFolder then exclude[#exclude + 1] = visualsFolder end
                 if chaseModel then exclude[#exclude + 1] = chaseModel end
                 local params = RaycastParams.new()
                 params.FilterType = Enum.RaycastFilterType.Exclude
@@ -1798,24 +1799,10 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
                         key = tostring(candyCaneData.rainId) .. ":drop:" .. tostring(index),
                         position = targetPosition,
                         name = "Candy Cane #" .. tostring(index),
-                        source = "Live event RainData landing coordinate",
+                        source = "RainData coordinate fallback (visual folder unavailable)",
                         instance = eventFolder or workspace,
                     }
                 end
-            end
-        end
-    end
-
-    -- If live RainData is temporarily unavailable, use only the controller's
-    -- own FloatingCollectable visuals. Never chase the static 27-part map model.
-    if #targets == 0 and visualsFolder then
-        -- The controller creates these client-side models under its visual
-        -- folder. Search descendants, not only direct children, so a future
-        -- folder wrapper does not hide valid FloatingCollectable instances.
-        for _, object in ipairs(visualsFolder:GetDescendants()) do
-            if object:IsA("Model")
-                and string.lower(object.Name) == "floatingcollectable" then
-                addTarget(object, "CandyCaneChaseVisuals FloatingCollectable")
             end
         end
     end
@@ -2303,13 +2290,10 @@ local function startCandyCaneTeleportCollector()
                     .. " | teleporting to candidate; checking server progress."
                 updateCandyCaneTeleportStatus()
 
+                -- RainCollected is not exposed as a readable Value/attribute in
+                -- every client. Live FloatingCollectable models are the pickup
+                -- targets; server progress is optional confirmation, not a gate.
                 local before = tonumber(candyCaneData.rainCollected)
-                if before == nil then
-                    candyCaneRuntime.teleportDiagnostic = "Waiting for readable RainCollected data before teleporting; no unverified jump sent."
-                    updateCandyCaneTeleportStatus()
-                    task.wait(1)
-                    continue
-                end
                 candyCaneRuntime.movementGeneration += 1
                 local movementGeneration = candyCaneRuntime.movementGeneration
                 local moveCallOK, moved, movementReason = pcall(function()
