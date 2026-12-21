@@ -1286,6 +1286,106 @@ local function appendCandyCaneRainDataTrace(lines)
     end
 end
 
+local function appendCandyCaneVisualFolderTrace(lines)
+    table.insert(lines, "")
+    table.insert(lines, "=== CONTROLLER-OWNED CANDY CANE VISUALS ===")
+
+    local visuals = workspace:FindFirstChild("CandyCaneChaseVisuals")
+    if not visuals then
+        table.insert(lines, "Workspace.CandyCaneChaseVisuals: NOT FOUND")
+        table.insert(lines, "This folder is created by CandyCaneChaseController when its local rain visuals are active.")
+        return
+    end
+
+    table.insert(lines, "Folder: " .. visuals:GetFullName() .. " | " .. visuals.ClassName)
+    local directChildren = visuals:GetChildren()
+    table.insert(lines, "Direct children: " .. tostring(#directChildren))
+
+    local namedVisuals = 0
+    local listed = 0
+    local otherVisualNames = {}
+    local collectionService = game:GetService("CollectionService")
+
+    for _, object in ipairs(visuals:GetDescendants()) do
+        local lowerName = string.lower(tostring(object.Name or ""))
+        local isCaneModel = object:IsA("Model") and lowerName == "floatingcollectable"
+        local isVisualHelper = lowerName == "canetrail"
+            or lowerName == "canelandmarker"
+            or lowerName == "candyrainsky"
+
+        if isCaneModel then
+            namedVisuals += 1
+            if listed < 100 then
+                listed += 1
+                local positionText = "unavailable"
+                local sizeText = "unavailable"
+                local partCount = 0
+                local visibleParts = 0
+                pcall(function()
+                    local position = object:GetPivot().Position
+                    positionText = string.format("%.2f, %.2f, %.2f", position.X, position.Y, position.Z)
+                    local size = object:GetExtentsSize()
+                    sizeText = string.format("%.2f, %.2f, %.2f", size.X, size.Y, size.Z)
+                    for _, part in ipairs(object:GetDescendants()) do
+                        if part:IsA("BasePart") then
+                            partCount += 1
+                            if part.Transparency < 0.98 then
+                                visibleParts += 1
+                            end
+                        end
+                    end
+                end)
+
+                local attributesText = "None"
+                pcall(function()
+                    local attributes = object:GetAttributes()
+                    local keys = {}
+                    for key in pairs(attributes) do keys[#keys + 1] = tostring(key) end
+                    table.sort(keys)
+                    if #keys > 0 then
+                        local values = {}
+                        for _, key in ipairs(keys) do
+                            values[#values + 1] = key .. "=" .. tostring(attributes[key])
+                        end
+                        attributesText = table.concat(values, ", ")
+                    end
+                end)
+
+                local tagsText = "None"
+                pcall(function()
+                    local tags = collectionService:GetTags(object)
+                    if #tags > 0 then tagsText = table.concat(tags, ", ") end
+                end)
+
+                table.insert(lines,
+                    "[FLOATING CANE] " .. candyCaneObjectPath(object)
+                    .. " | " .. object.ClassName
+                    .. " | Pivot: " .. positionText
+                    .. " | Bounds: " .. sizeText
+                    .. " | Parts: " .. tostring(partCount)
+                    .. " | Visible parts: " .. tostring(visibleParts)
+                    .. " | Attributes: " .. attributesText
+                    .. " | Tags: " .. tagsText)
+            end
+        elseif isVisualHelper then
+            otherVisualNames[object.Name] = (otherVisualNames[object.Name] or 0) + 1
+        end
+    end
+
+    table.insert(lines, "FloatingCollectable models found: " .. tostring(namedVisuals))
+    if namedVisuals > listed then
+        table.insert(lines, "Additional FloatingCollectable models omitted: " .. tostring(namedVisuals - listed))
+    end
+
+    local helperNames = {}
+    for name, count in pairs(otherVisualNames) do
+        helperNames[#helperNames + 1] = name .. "=" .. tostring(count)
+    end
+    table.sort(helperNames)
+    table.insert(lines, "Controller visual helpers: "
+        .. (#helperNames > 0 and table.concat(helperNames, ", ") or "None found"))
+end
+
 local function scanCandyCaneWorldObjects()
     if candyCaneData.active then startCandyCaneLiveTracking() end
     local lines = {
@@ -1300,6 +1400,7 @@ local function scanCandyCaneWorldObjects()
     }
     candyCaneData.worldCandidates = {}
     appendCandyCaneRainDataTrace(lines)
+    appendCandyCaneVisualFolderTrace(lines)
     local checked = 0
     local scanOK, scanError = pcall(function()
         local world = game:GetService("Workspace")
@@ -1640,8 +1741,12 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
     -- If live RainData is temporarily unavailable, use only the controller's
     -- own FloatingCollectable visuals. Never chase the static 27-part map model.
     if #targets == 0 and visualsFolder then
-        for _, object in ipairs(visualsFolder:GetChildren()) do
-            if object:IsA("Model") and string.lower(object.Name) == "floatingcollectable" then
+        -- The controller creates these client-side models under its visual
+        -- folder. Search descendants, not only direct children, so a future
+        -- folder wrapper does not hide valid FloatingCollectable instances.
+        for _, object in ipairs(visualsFolder:GetDescendants()) do
+            if object:IsA("Model")
+                and string.lower(object.Name) == "floatingcollectable" then
                 addTarget(object, "CandyCaneChaseVisuals FloatingCollectable")
             end
         end
