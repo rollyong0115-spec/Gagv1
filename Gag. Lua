@@ -1059,11 +1059,26 @@ local function findCandyCaneRainDataObject()
     local dataRoot = RS:FindFirstChild("Data")
     local eventsRoot = dataRoot and dataRoot:FindFirstChild("Events")
     local christmasRoot = eventsRoot and eventsRoot:FindFirstChild("Christmas2026Event")
-    local rainObject = christmasRoot and christmasRoot:FindFirstChild("CandyCaneRain")
-    if rainObject then return rainObject, rainObject:GetFullName() end
-    local fallback = RS:FindFirstChild("CandyCaneRain", true)
-    if fallback then return fallback, fallback:GetFullName() end
-    return nil, "ReplicatedStorage/Data/Events/Christmas2026Event/CandyCaneRain not found"
+
+    -- DEX inspection confirmed the attributes are on CandyCaneChaseConfig,
+    -- not on a child named CandyCaneRain.
+    local configObject = christmasRoot and christmasRoot:FindFirstChild("CandyCaneChaseConfig")
+    if configObject then
+        return configObject, configObject:GetFullName()
+    end
+
+    -- Keep compatibility with older event builds and alternate replication layouts.
+    local legacyObject = christmasRoot and christmasRoot:FindFirstChild("CandyCaneRain")
+    if legacyObject then
+        return legacyObject, legacyObject:GetFullName()
+    end
+
+    for _, objectName in ipairs({"CandyCaneChaseConfig", "CandyCaneRain"}) do
+        local fallback = RS:FindFirstChild(objectName, true)
+        if fallback then return fallback, fallback:GetFullName() end
+    end
+
+    return nil, "ReplicatedStorage/Data/Events/Christmas2026Event/CandyCaneChaseConfig not found"
 end
 
 local function candyCaneRawValue(value)
@@ -1147,7 +1162,7 @@ end
 
 local function appendCandyCaneRainDataTrace(lines)
     table.insert(lines, "")
-    table.insert(lines, "=== REPLICATEDSTORAGE CANDY CANE RAIN DATA ===")
+    table.insert(lines, "=== REPLICATEDSTORAGE CANDY CANE CHASE CONFIG / RAIN DATA ===")
     local rainObject, sourcePath = findCandyCaneRainDataObject()
     candyCaneData.rainDataSourcePath = sourcePath
     if not rainObject then
@@ -1178,6 +1193,9 @@ local function appendCandyCaneRainDataTrace(lines)
         table.insert(lines, "RainId: attribute missing")
     end
     table.insert(lines, "RewardCost: " .. tostring(rewardCost))
+    local phaseEndsAt = tonumber(attributes.PhaseEndsAt)
+    table.insert(lines, "PhaseEndsAt: " .. tostring(attributes.PhaseEndsAt))
+    table.insert(lines, "PhaseEndsAt UTC: " .. (phaseEndsAt and os.date("!%Y-%m-%d %H:%M:%S", math.floor(phaseEndsAt)) or "Unknown"))
     table.insert(lines, "RainData type: " .. type(rainData))
     table.insert(lines, "RainData last changed: " .. tostring(candyCaneData.rainDataLastChanged))
 
