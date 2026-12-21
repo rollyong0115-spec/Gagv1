@@ -1572,11 +1572,15 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
         }
     end
 
-    for instance, info in pairs(candyCaneLiveCandidates) do
-        if instance and instance.Parent then
-            addTarget(instance, info.source)
-        else
-            candyCaneLiveCandidates[instance] = nil
+    -- Prefer the authoritative landing coordinates when RainData is available.
+    -- Use moving model positions only as a fallback when RainData is missing.
+    if type(candyCaneData.rainDrops) ~= "table" or #candyCaneData.rainDrops == 0 then
+        for instance, info in pairs(candyCaneLiveCandidates) do
+            if instance and instance.Parent then
+                addTarget(instance, info.source)
+            else
+                candyCaneLiveCandidates[instance] = nil
+            end
         end
     end
 
@@ -2274,6 +2278,12 @@ local function syncCandyCaneEventState()
 
     local raw = eventFolder:GetAttribute("RainData")
     local decoded = nil
+    if phase == "Raining" and not candyCaneData.active
+        and (type(raw) ~= "string" or raw == "") then
+        candyCaneData.rainId = "Unknown"
+        candyCaneData.rainDrops = {}
+        candyCaneLiveRainKey = nil
+    end
     if type(raw) == "string" and raw ~= "" then
         local ok, value = pcall(function() return HttpService:JSONDecode(raw) end)
         if ok and type(value) == "table" then
