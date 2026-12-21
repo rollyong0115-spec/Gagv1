@@ -935,7 +935,7 @@ local function candyCaneCandidateRoot(object)
         local parentModel = object.Parent
         local size
         local ok = pcall(function() size = parentModel:GetExtentsSize() end)
-        if ok and size and math.max(size.X, size.Y, size.Z) <= 7.5
+        if ok and size and math.max(size.X, size.Y, size.Z) <= 4.0
             and not candyCaneHasHumanoidAncestor(parentModel) then
             return parentModel
         end
