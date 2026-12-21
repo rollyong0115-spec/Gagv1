@@ -650,9 +650,10 @@ do
 -- The manual reward button remains separate from the walking worker.
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
-addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Waits for the live rain (about every 30 minutes), walks pickup points, and confirms each pickup through RainCollected.")
+addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks live pickup points at WalkSpeed 60 while enabled; restores your previous speed when stopped.")
 addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Teleports to cane candidates and checks the server RainCollected counter after each stop.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
+local CANDY_CANE_WALK_SPEED = 60
 
 local candyCaneData = {
     active = false,
@@ -721,6 +722,8 @@ local candyCaneRuntime = {
     currentTarget = "None",
     activeHumanoid = nil,
     activeRoot = nil,
+    walkSpeedHumanoid = nil,
+    walkSpeedBefore = nil,
     lastProgress = nil,
     acceptedProgress = 0,
     lastProgressAt = os.clock(),
@@ -1593,9 +1596,42 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
     if not copied then print(report) end
 end)
 
+-- Keep the faster speed scoped to Candy Cane Auto Walk, and restore the
+-- character's previous value when the worker stops.
+local function restoreCandyCaneWalkSpeed()
+    local humanoid = candyCaneRuntime.walkSpeedHumanoid
+    local previousSpeed = candyCaneRuntime.walkSpeedBefore
+    if humanoid and humanoid.Parent and type(previousSpeed) == "number" then
+        pcall(function()
+            -- Do not overwrite a speed change made by another game system.
+            if math.abs(humanoid.WalkSpeed - CANDY_CANE_WALK_SPEED) < 0.05 then
+                humanoid.WalkSpeed = previousSpeed
+            end
+        end)
+    end
+    candyCaneRuntime.walkSpeedHumanoid = nil
+    candyCaneRuntime.walkSpeedBefore = nil
+end
+
+local function applyCandyCaneWalkSpeed(humanoid)
+    if not humanoid or not humanoid.Parent then return false end
+    if candyCaneRuntime.walkSpeedHumanoid ~= humanoid then
+        restoreCandyCaneWalkSpeed()
+        local ok, previousSpeed = pcall(function()
+            return humanoid.WalkSpeed
+        end)
+        candyCaneRuntime.walkSpeedHumanoid = humanoid
+        candyCaneRuntime.walkSpeedBefore = ok and tonumber(previousSpeed) or nil
+    end
+    return pcall(function()
+        humanoid.WalkSpeed = CANDY_CANE_WALK_SPEED
+    end)
+end
+
 -- Stop the active walking worker when the toggle is disabled or the rain ends.
 state.candyCaneStop = function()
     candyCaneRuntime.movementGeneration += 1
+    restoreCandyCaneWalkSpeed()
     candyCaneRuntime.collecting = false
     if candyCaneRuntime.activeHumanoid and candyCaneRuntime.activeRoot then
         pcall(function()
@@ -1756,6 +1792,7 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
 end
 
 local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation)
+    applyCandyCaneWalkSpeed(humanoid)
     local path
     local pathOK = pcall(function()
         path = game:GetService("PathfindingService"):CreatePath({
@@ -1872,12 +1909,15 @@ local function startCandyCaneCollector()
     candyCaneRuntime.collectionRainId = rainId
     candyCaneRuntime.activeHumanoid = humanoid
     candyCaneRuntime.activeRoot = root
+    local speedApplied = applyCandyCaneWalkSpeed(humanoid)
     candyCaneRuntime.targetsReached = 0
     candyCaneRuntime.targetsSkipped = 0
     candyCaneRuntime.targetsTotal = 0
     candyCaneRuntime.visitedTargets = {}
     candyCaneRuntime.currentTarget = "Watching for random cane spawns"
-    candyCaneRuntime.diagnostic = "Live Workspace watcher active | choosing nearest newly detected pickup."
+    candyCaneRuntime.diagnostic = speedApplied
+        and "WalkSpeed 60 active | choosing nearest live pickup."
+        or "WalkSpeed could not be changed; using current character speed."
     updateCandyCaneChaseStatus()
 
     task.spawn(function()
@@ -1970,6 +2010,7 @@ local function startCandyCaneCollector()
         end
 
         if generation == candyCaneRuntime.movementGeneration then
+            restoreCandyCaneWalkSpeed()
             candyCaneRuntime.collecting = false
             candyCaneRuntime.activeHumanoid = nil
             candyCaneRuntime.activeRoot = nil
@@ -2414,6 +2455,7 @@ local function syncCandyCaneEventState()
                     candyCaneData.rainId = newRainId
                     candyCaneLiveRainKey = nil
                     table.clear(candyCaneLiveCandidates)
+                    restoreCandyCaneWalkSpeed()
                     candyCaneRuntime.movementGeneration += 1
                     candyCaneRuntime.collecting = false
                     candyCaneRuntime.collectionRainId = newRainId
