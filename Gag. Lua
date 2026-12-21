@@ -971,6 +971,16 @@ local function registerCandyCaneLiveCandidate(object, allowVisual)
     local position = candyCaneInstancePosition(candidate)
     if not position then return false end
 
+    local positionKey = tostring(math.floor(position.X / 2 + 0.5))
+        .. ":" .. tostring(math.floor(position.Y / 2 + 0.5))
+        .. ":" .. tostring(math.floor(position.Z / 2 + 0.5))
+    if type(candyCaneRuntime.visitedTargets) == "table" then
+        candyCaneRuntime.visitedTargets[positionKey] = nil
+    end
+    if type(candyCaneRuntime.teleportVisitedTargets) == "table" then
+        candyCaneRuntime.teleportVisitedTargets[positionKey] = nil
+    end
+
     candyCaneLiveCandidates[candidate] = {
         instance = candidate,
         name = tostring(candidate.Name),
@@ -1265,6 +1275,22 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
             or object:IsDescendantOf(character) then
             return
         end
+
+        local hasVisiblePart = false
+        if object:IsA("BasePart") then
+            hasVisiblePart = object.Transparency < 0.98
+        else
+            local visibleOK, descendants = pcall(function() return object:GetDescendants() end)
+            if visibleOK then
+                for _, descendant in ipairs(descendants) do
+                    if descendant:IsA("BasePart") and descendant.Transparency < 0.98 then
+                        hasVisiblePart = true
+                        break
+                    end
+                end
+            end
+        end
+        if not hasVisiblePart then return end
 
         local position = candyCaneInstancePosition(object)
         if not position or (position - root.Position).Magnitude > 1200 then return end
@@ -1735,7 +1761,7 @@ local function startCandyCaneTeleportCollector()
                     .. " | scanned " .. tostring(#targets)
                     .. " candidate(s); all current points visited. Rechecking for new spawns."
                 updateCandyCaneTeleportStatus()
-                task.wait(2)
+                task.wait(0.25)
             end
         end
 
