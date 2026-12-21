@@ -1010,12 +1010,12 @@ local function startCandyCaneLiveTracking()
     if not scanOK then
         candyCaneRuntime.diagnostic = "Live world scan error: " .. tostring(scanError)
     else
+        local candidateCount = 0
+        for _ in pairs(candyCaneLiveCandidates) do
+            candidateCount += 1
+        end
         candyCaneRuntime.diagnostic = "Live spawn watcher ready | candidates: "
-            .. tostring(#(function()
-                local list = {}
-                for _ in pairs(candyCaneLiveCandidates) do list[#list + 1] = true end
-                return list
-            end)())
+            .. tostring(candidateCount)
     end
 end
 
