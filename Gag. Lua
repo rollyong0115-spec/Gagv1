@@ -833,6 +833,13 @@ end
 local function candyCaneMetadataMatch(instance)
     if not instance then return false end
     local lowerName = string.lower(tostring(instance.Name or ""))
+
+    -- The event config identifies each spawned cane model by this exact name.
+    -- Static map containers are deliberately excluded.
+    if lowerName == "floatingcollectable" then
+        return true, "Configured cane model name (FloatingCollectable)"
+    end
+
     if lowerName ~= "candycanes"
         and lowerName ~= "candycanechasemodel"
         and (lowerName:find("candy", 1, true) or lowerName:find("cane", 1, true)) then
