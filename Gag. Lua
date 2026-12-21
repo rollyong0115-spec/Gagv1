@@ -2346,6 +2346,51 @@ local function startCandyCaneTeleportCollector()
                         after = tonumber(candyCaneData.rainCollected)
                         if before and after and after > before then break end
                     end
+
+                    -- If the bounded CFrame steps reached the area but did not
+                    -- trigger a server pickup, make a short pathfinding approach
+                    -- from outside the pickup radius and walk in normally.
+                    if before and after and after <= before
+                        and generation == candyCaneRuntime.teleportGeneration
+                        and movementGeneration == candyCaneRuntime.movementGeneration
+                        and state.switches.autoCandyCaneTeleport
+                        and candyCaneData.active
+                        and root.Parent then
+                        candyCaneRuntime.teleportDiagnostic =
+                            "Short-step route got no server confirmation; trying a normal path approach."
+                        updateCandyCaneTeleportStatus()
+
+                        local away = root.Position - nextTarget.position
+                        if away.Magnitude < 1 then
+                            away = Vector3.new(1, 0, 0)
+                        end
+                        local approachPosition = nextTarget.position + away.Unit * 10
+                        local approachReached = moveCandyCaneCharacter(
+                            humanoid, root, approachPosition, movementGeneration
+                        )
+                        if approachReached
+                            and generation == candyCaneRuntime.teleportGeneration
+                            and movementGeneration == candyCaneRuntime.movementGeneration
+                            and state.switches.autoCandyCaneTeleport
+                            and candyCaneData.active then
+                            moveCandyCaneCharacter(
+                                humanoid, root, nextTarget.position, movementGeneration
+                            )
+                            local approachDeadline = os.clock() + 1.8
+                            while os.clock() < approachDeadline do
+                                if generation ~= candyCaneRuntime.teleportGeneration
+                                    or movementGeneration ~= candyCaneRuntime.movementGeneration
+                                    or not state.switches.autoCandyCaneTeleport
+                                    or not candyCaneData.active
+                                    or not root.Parent then
+                                    break
+                                end
+                                task.wait(0.1)
+                                after = tonumber(candyCaneData.rainCollected)
+                                if before and after and after > before then break end
+                            end
+                        end
+                    end
                 end
 
                 if before and after and after > before then
