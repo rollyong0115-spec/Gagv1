@@ -791,6 +791,7 @@ end
 
 local candyCaneLiveCandidates = {}
 local candyCanePendingWorldObjects = {}
+local candyCanePendingWriteIndex = 0
 local candyCaneLiveRainKey = nil
 local CANDY_CANE_PENDING_MAX = 1800
 local CANDY_CANE_PENDING_AGE = 120
@@ -887,7 +888,7 @@ local function candyCaneVisualSignature(instance)
     end
     local largest = math.max(size.X, size.Y, size.Z)
     local smallest = math.min(size.X, size.Y, size.Z)
-    if largest > 7.5 or smallest < 0.025 then return false end
+    if largest > 4.0 or smallest < 0.025 then return false end
 
     local candyColorFound = false
     local visiblePartCount = 0
@@ -951,6 +952,7 @@ local function registerCandyCaneLiveCandidate(object, allowVisual)
 
     local candidate = candyCaneCandidateRoot(object)
     if not candidate or not candidate.Parent then return false end
+    if candyCaneLiveCandidates[candidate] then return true end
 
     local matched, matchType = candyCaneMetadataMatch(object)
     if not matched then
@@ -966,7 +968,6 @@ local function registerCandyCaneLiveCandidate(object, allowVisual)
         return false
     end
 
-    if candyCaneLiveCandidates[candidate] then return true end
     local position = candyCaneInstancePosition(candidate)
     if not position then return false end
 
@@ -1023,13 +1024,11 @@ end
 -- begins, this lets the watcher inspect items replicated just before the effect.
 connect(workspace.DescendantAdded, function(object)
     if not (object:IsA("BasePart") or object:IsA("Model")) then return end
-    candyCanePendingWorldObjects[#candyCanePendingWorldObjects + 1] = {
+    candyCanePendingWriteIndex = (candyCanePendingWriteIndex % CANDY_CANE_PENDING_MAX) + 1
+    candyCanePendingWorldObjects[candyCanePendingWriteIndex] = {
         object = object,
         time = os.clock(),
     }
-    if #candyCanePendingWorldObjects > CANDY_CANE_PENDING_MAX then
-        table.remove(candyCanePendingWorldObjects, 1)
-    end
     if candyCaneData.active then
         task.delay(0.12, function()
             if state.alive and candyCaneData.active and object.Parent then
@@ -1147,7 +1146,7 @@ local function scanCandyCaneWorldObjects()
         end
     end
     table.insert(lines, "Live candidate count: " .. tostring(liveCount))
-        candyCaneData.lastWorldScan = os.date("%H:%M:%S")
+    candyCaneData.lastWorldScan = os.date("%H:%M:%S")
     if not scanOK then
         candyCaneWorldStatus.Text = "WORLD SCAN | Error: " .. tostring(scanError)
         table.insert(lines, "Scan failed: " .. tostring(scanError))
@@ -1606,6 +1605,7 @@ local function startCandyCaneTeleportCollector()
         updateCandyCaneTeleportStatus("Rain is active, but the live RainId has not arrived yet.")
         return
     end
+    startCandyCaneLiveTracking()
     if candyCaneRuntime.teleporting and candyCaneRuntime.teleportRainId == rainId then
         return
     end
