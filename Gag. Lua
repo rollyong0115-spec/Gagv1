@@ -2456,6 +2456,44 @@ local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character
     return targets, "Live visuals priority + timestamp-aware RainData predictions"
 end
 
+-- A live pickup can be consumed/removed before the DataStream progress
+-- counter reaches this client. Treat a vanished FloatingCollectable as a
+-- cleared target so Auto TP advances instead of retrying an obsolete position.
+local function isCandyCaneTeleportTargetStillAvailable(target)
+    if not target or target.predicted then return true end
+
+    local object = target.instance
+    if not object or not object.Parent then return false end
+
+    local source = tostring(target.source or "")
+    if not source:find("FloatingCollectable", 1, true) then
+        return true
+    end
+
+    local ok, available = pcall(function()
+        local visualsFolder = workspace:FindFirstChild("CandyCaneChaseVisuals")
+        if visualsFolder and not object:IsDescendantOf(visualsFolder) then
+            return false
+        end
+
+        if object:IsA("BasePart") then
+            return object.Transparency < 0.98
+        end
+
+        local descendants = object:GetDescendants()
+        for _, descendant in ipairs(descendants) do
+            if descendant:IsA("BasePart") and descendant.Transparency < 0.98 then
+                return true
+            end
+        end
+        return false
+    end)
+
+    -- A transient read error should not cause a valid target to be discarded.
+    if not ok then return true end
+    return available == true
+end
+
 state.candyCaneTeleportStop = function()
     candyCaneRuntime.teleportGeneration += 1
     candyCaneRuntime.movementGeneration += 1
@@ -2615,6 +2653,7 @@ local function startCandyCaneTeleportCollector()
                 local teleportError = moveCallOK and movementReason or moved
 
                 local after = before
+                local targetRemoved = false
                 if teleportOK then
                     local deadline = os.clock() + 2.0
                     while os.clock() < deadline do
@@ -2628,12 +2667,18 @@ local function startCandyCaneTeleportCollector()
                         task.wait(0.1)
                         after = tonumber(candyCaneData.rainCollected)
                         if before and after and after > before then break end
+                        if not isCandyCaneTeleportTargetStillAvailable(nextTarget) then
+                            targetRemoved = true
+                            break
+                        end
                     end
 
                     -- If the bounded CFrame steps reached the area but did not
                     -- trigger a server pickup, make a short pathfinding approach
-                    -- from outside the pickup radius and walk in normally.
-                    if before and after and after <= before
+                    -- from outside the pickup radius and walk in normally. Do
+                    -- not approach a visual that has already disappeared.
+                    if not targetRemoved
+                        and before and after and after <= before
                         and generation == candyCaneRuntime.teleportGeneration
                         and movementGeneration == candyCaneRuntime.movementGeneration
                         and state.switches.autoCandyCaneTeleport
@@ -2671,9 +2716,18 @@ local function startCandyCaneTeleportCollector()
                                 task.wait(0.1)
                                 after = tonumber(candyCaneData.rainCollected)
                                 if before and after and after > before then break end
+                                if not isCandyCaneTeleportTargetStillAvailable(nextTarget) then
+                                    targetRemoved = true
+                                    break
+                                end
                             end
                         end
                     end
+                end
+
+                if not targetRemoved
+                    and not isCandyCaneTeleportTargetStillAvailable(nextTarget) then
+                    targetRemoved = true
                 end
 
                 if before and after and after > before then
@@ -2683,6 +2737,15 @@ local function startCandyCaneTeleportCollector()
                     candyCaneRuntime.teleportDiagnostic = "Server confirmed progress +"
                         .. tostring(gained) .. " (" .. tostring(before)
                         .. " -> " .. tostring(after) .. ")."
+                elseif targetRemoved then
+                    -- The live model is no longer present/visible. It may have
+                    -- been collected before its DataStream progress update arrived,
+                    -- or it may have expired. In either case its old position is
+                    -- no longer a valid target, so advance to the next live cane.
+                    candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = 99
+                    candyCaneRuntime.teleportDiagnostic =
+                        "FloatingCollectable cleared from the world; advancing to the next cane. "
+                        .. "Server progress may sync separately."
                 else
                     candyCaneRuntime.teleportUnconfirmed += 1
                     local previousAttempts = tonumber(candyCaneRuntime.teleportVisitedTargets[nextTarget.key]) or 0
