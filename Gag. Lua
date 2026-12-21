@@ -686,6 +686,15 @@ local candyCaneData = {
     rainDataDropCount = 0,
     rainDataSignalLog = {},
     rainDataWatchedObject = nil,
+    eventPhase = "Unknown",
+    eventPhaseEndsAt = nil,
+    eventNextRainAt = nil,
+    rainDrops = {},
+    rainDataStart = nil,
+    rainDataEnd = nil,
+    rainDataY = nil,
+    rainDataFall = 1.4,
+    rainDataLifetime = 45,
 }
 local candyCaneStatus = hint("CANDY CANE CHASE | Monitor OFF | Waiting for event data.", 86)
 local candyCaneWorldStatus = hint("WORLD SCAN | Not scanned. Scan during a Candy Cane rain.", 34)
@@ -830,28 +839,29 @@ local function candyCaneHasHumanoidAncestor(instance)
     return false
 end
 
+local function candyCaneIsInVisualFolder(instance)
+    local visuals = workspace:FindFirstChild("CandyCaneChaseVisuals")
+    return visuals ~= nil and instance ~= nil and instance:IsDescendantOf(visuals)
+end
+
 local function candyCaneMetadataMatch(instance)
-    if not instance then return false end
+    if not instance or not candyCaneIsInVisualFolder(instance) then
+        return false
+    end
+
     local lowerName = string.lower(tostring(instance.Name or ""))
-
-    -- The event config identifies each spawned cane model by this exact name.
-    -- Static map containers are deliberately excluded.
-    if lowerName == "floatingcollectable" then
-        return true, "Configured cane model name (FloatingCollectable)"
+    if lowerName == "floatingcollectable" and instance:IsA("Model") then
+        return true, "Controller-owned FloatingCollectable model"
     end
 
-    if lowerName ~= "candycanes"
-        and lowerName ~= "candycanechasemodel"
-        and (lowerName:find("candy", 1, true) or lowerName:find("cane", 1, true)) then
-        return true, "Name"
-    end
-
+    -- Attribute/tag fallbacks are accepted only inside the controller's
+    -- temporary visual folder, never from static map decorations.
     local attributes = {}
     pcall(function() attributes = instance:GetAttributes() end)
     for key, value in pairs(attributes) do
         local joined = string.lower(tostring(key) .. " " .. tostring(value))
         if joined:find("candy", 1, true) or joined:find("cane", 1, true) then
-            return true, "Attribute"
+            return true, "Visual-folder attribute"
         end
     end
 
@@ -862,7 +872,7 @@ local function candyCaneMetadataMatch(instance)
     for _, tag in ipairs(tags) do
         local lowerTag = string.lower(tostring(tag))
         if lowerTag:find("candy", 1, true) or lowerTag:find("cane", 1, true) then
-            return true, "Tag"
+            return true, "Visual-folder tag"
         end
     end
 
@@ -975,8 +985,9 @@ local function registerCandyCaneLiveCandidate(object, allowVisual)
     local source
     if matched then
         source = "Workspace " .. tostring(matchType) .. " match"
-    elseif allowVisual and candyCaneVisualSignature(candidate) then
-        source = "New small pink/red ground object during Candy Cane rain (visual heuristic)"
+    elseif allowVisual and candyCaneIsInVisualFolder(candidate)
+        and candyCaneVisualSignature(candidate) then
+        source = "New small pink/red object in CandyCaneChaseVisuals (visual heuristic)"
     else
         return false
     end
@@ -1063,29 +1074,22 @@ end)
 
 
 local function findCandyCaneRainDataObject()
-    local dataRoot = RS:FindFirstChild("Data")
-    local eventsRoot = dataRoot and dataRoot:FindFirstChild("Events")
+    local gameEvents = RS:FindFirstChild("GameEvents")
+    local eventsRoot = gameEvents and gameEvents:FindFirstChild("Events")
     local christmasRoot = eventsRoot and eventsRoot:FindFirstChild("Christmas2026Event")
+    local eventFolder = christmasRoot and christmasRoot:FindFirstChild("CandyCaneChase")
 
-    -- DEX inspection confirmed the attributes are on CandyCaneChaseConfig,
-    -- not on a child named CandyCaneRain.
-    local configObject = christmasRoot and christmasRoot:FindFirstChild("CandyCaneChaseConfig")
-    if configObject then
-        return configObject, configObject:GetFullName()
+    if eventFolder then
+        return eventFolder, eventFolder:GetFullName()
     end
 
-    -- Keep compatibility with older event builds and alternate replication layouts.
-    local legacyObject = christmasRoot and christmasRoot:FindFirstChild("CandyCaneRain")
-    if legacyObject then
-        return legacyObject, legacyObject:GetFullName()
+    -- Fallback for older/alternate replication layouts.
+    local fallback = RS:FindFirstChild("CandyCaneChase", true)
+    if fallback then
+        return fallback, fallback:GetFullName()
     end
 
-    for _, objectName in ipairs({"CandyCaneChaseConfig", "CandyCaneRain"}) do
-        local fallback = RS:FindFirstChild(objectName, true)
-        if fallback then return fallback, fallback:GetFullName() end
-    end
-
-    return nil, "ReplicatedStorage/Data/Events/Christmas2026Event/CandyCaneChaseConfig not found"
+    return nil, "ReplicatedStorage/GameEvents/Events/Christmas2026Event/CandyCaneChase not found"
 end
 
 local function candyCaneRawValue(value)
@@ -1144,7 +1148,7 @@ end
 local function installCandyCaneRainDataWatcher(object)
     if not object or candyCaneData.rainDataWatchedObject == object then return end
     candyCaneData.rainDataWatchedObject = object
-    for _, attributeName in ipairs({"RainData", "RainId", "RewardCost"}) do
+    for _, attributeName in ipairs({"RainData", "Phase", "PhaseEndsAt", "NextRainAt", "RewardCost"}) do
         local ok, signal = pcall(function()
             return object:GetAttributeChangedSignal(attributeName)
         end)
@@ -1159,8 +1163,14 @@ local function installCandyCaneRainDataWatcher(object)
                     table.remove(candyCaneData.rainDataSignalLog, 1)
                 end
                 candyCaneData.rainDataLastChanged = os.date("%Y-%m-%d %H:%M:%S")
+                if attributeName == "Phase" then
+                    candyCaneData.eventPhase = tostring(value or "Unknown")
+                end
                 if attributeName == "RainId" and value ~= nil and tostring(value) ~= "" then
                     candyCaneData.rainId = tostring(value)
+                end
+                if state.candyCaneSyncEventState then
+                    task.defer(state.candyCaneSyncEventState)
                 end
             end)
         end
@@ -1169,7 +1179,7 @@ end
 
 local function appendCandyCaneRainDataTrace(lines)
     table.insert(lines, "")
-    table.insert(lines, "=== REPLICATEDSTORAGE CANDY CANE CHASE CONFIG / RAIN DATA ===")
+    table.insert(lines, "=== LIVE CANDY CANE CHASE EVENT DATA ===")
     local rainObject, sourcePath = findCandyCaneRainDataObject()
     candyCaneData.rainDataSourcePath = sourcePath
     if not rainObject then
@@ -1192,13 +1202,15 @@ local function appendCandyCaneRainDataTrace(lines)
     table.sort(names)
     table.insert(lines, "Attributes: " .. (#names > 0 and table.concat(names, ", ") or "None"))
 
-    local rainId, rewardCost, rainData = attributes.RainId, attributes.RewardCost, attributes.RainData
-    if rainId ~= nil then
-        candyCaneData.rainId = tostring(rainId)
-        table.insert(lines, "RainId: " .. tostring(rainId))
-    else
-        table.insert(lines, "RainId: attribute missing")
-    end
+    candyCaneData.eventPhase = tostring(attributes.Phase or "Unknown")
+    candyCaneData.eventPhaseEndsAt = tonumber(attributes.PhaseEndsAt)
+    candyCaneData.eventNextRainAt = tonumber(attributes.NextRainAt)
+    table.insert(lines, "Phase: " .. tostring(attributes.Phase))
+    table.insert(lines, "PhaseEndsAt: " .. tostring(attributes.PhaseEndsAt))
+    table.insert(lines, "NextRainAt: " .. tostring(attributes.NextRainAt))
+
+    local rainId, rewardCost, rainData = nil, attributes.RewardCost, attributes.RainData
+    table.insert(lines, "RainId: read from RainData.Id (not a separate attribute)")
     table.insert(lines, "RewardCost: " .. tostring(rewardCost))
     local phaseEndsAt = tonumber(attributes.PhaseEndsAt)
     table.insert(lines, "PhaseEndsAt: " .. tostring(attributes.PhaseEndsAt))
@@ -1223,13 +1235,25 @@ local function appendCandyCaneRainDataTrace(lines)
             for key, value in pairs(decoded) do rootKeys[#rootKeys + 1] = tostring(key) .. ":" .. type(value) end
             table.sort(rootKeys)
             table.insert(lines, "Decoded root keys: " .. table.concat(rootKeys, ", "))
+            local decodedId = decoded.Id or decoded.id
+            if decodedId ~= nil then
+                candyCaneData.rainId = tostring(decodedId)
+                table.insert(lines, "RainData.Id: " .. tostring(decodedId))
+            end
+            candyCaneData.rainDataStart = tonumber(decoded.Start or decoded.start)
+            candyCaneData.rainDataEnd = tonumber(decoded.End or decoded["end"])
+            candyCaneData.rainDataY = tonumber(decoded.Y or decoded.y)
+            candyCaneData.rainDataFall = math.max(tonumber(decoded.Fall or decoded.fall) or 1.4, 0.1)
+            candyCaneData.rainDataLifetime = math.max(tonumber(decoded.Lifetime or decoded.lifetime) or 45, 1)
             local drops = decoded.Drops or decoded.drops
             if type(drops) ~= "table" then
                 table.insert(lines, "Drops field missing or not a table; type=" .. type(drops))
                 candyCaneData.rainDataDropCount = 0
+                candyCaneData.rainDrops = {}
             else
                 local count = #drops
                 candyCaneData.rainDataDropCount = count
+                candyCaneData.rainDrops = drops
                 table.insert(lines, "Drops count: " .. tostring(count))
                 for i = 1, math.min(count, 120) do
                     table.insert(lines, candyCaneFormatDrop(drops[i], i))
@@ -1423,6 +1447,8 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "Teleport target: " .. tostring(candyCaneRuntime.teleportCurrentTarget),
         "Teleport status: " .. tostring(candyCaneRuntime.teleportDiagnostic),
         "Collection Window Open: " .. tostring(candyCaneData.active),
+        "Event Folder Phase: " .. tostring(candyCaneData.eventPhase),
+        "RainData Drop Count: " .. tostring(candyCaneData.rainDataDropCount),
         "Rain Spawning: " .. (candyCaneData.active and tostring(not candyCaneData.spawnEnded) or "Unknown"),
         "DataStream Remote Found: " .. tostring(candyCaneData.dataStreamRemoteFound),
         "DataStream Packets Seen: " .. tostring(candyCaneData.dataStreamPackets),
@@ -1554,12 +1580,65 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
         end
     end
 
-    -- Preserve support for the explicitly identified event container, but it
-    -- is no longer required for live Workspace discovery.
-    if canesContainer then
-        for _, object in ipairs(canesContainer:GetDescendants()) do
-            if object:IsA("BasePart") and object.Transparency < 1 then
-                addTarget(object, "CandyCanes container part")
+    -- The controller's RainData records are {DropAt, X, Z}. These are the
+    -- authoritative landing coordinates; the old static CandyCanes map model
+    -- is deliberately not used as a pickup source.
+    local eventFolder = findCandyCaneRainDataObject()
+    local serverNow = workspace:GetServerTimeNow()
+    local fallTime = math.max(tonumber(candyCaneData.rainDataFall) or 1.4, 0.1)
+    local lifetime = math.max(tonumber(candyCaneData.rainDataLifetime) or 45, 1)
+    local visualsFolder = workspace:FindFirstChild("CandyCaneChaseVisuals")
+
+    for index, drop in ipairs(candyCaneData.rainDrops or {}) do
+        if type(drop) == "table" then
+            local dropAt = tonumber(drop[1])
+            local x = tonumber(drop[2])
+            local z = tonumber(drop[3])
+            if dropAt and x and z
+                and serverNow >= dropAt
+                and serverNow <= dropAt + fallTime + lifetime
+                and (Vector3.new(x, root.Position.Y, z) - root.Position).Magnitude <= 1200 then
+
+                local exclude = {character}
+                if visualsFolder then exclude[#exclude + 1] = visualsFolder end
+                if chaseModel then exclude[#exclude + 1] = chaseModel end
+                local params = RaycastParams.new()
+                params.FilterType = Enum.RaycastFilterType.Exclude
+                params.FilterDescendantsInstances = exclude
+
+                local ground
+                pcall(function()
+                    ground = workspace:Raycast(
+                        Vector3.new(x, (tonumber(candyCaneData.rainDataY) or 1000) + 500, z),
+                        Vector3.new(0, -3000, 0),
+                        params
+                    )
+                end)
+                local groundY = ground and ground.Position.Y or tonumber(candyCaneData.rainDataY)
+                if groundY then
+                    local targetPosition = Vector3.new(
+                        x,
+                        groundY + humanoid.HipHeight + (root.Size.Y * 0.5) + 0.25,
+                        z
+                    )
+                    targets[#targets + 1] = {
+                        key = tostring(candyCaneData.rainId) .. ":drop:" .. tostring(index),
+                        position = targetPosition,
+                        name = "Candy Cane #" .. tostring(index),
+                        source = "Live event RainData landing coordinate",
+                        instance = eventFolder or workspace,
+                    }
+                end
+            end
+        end
+    end
+
+    -- If live RainData is temporarily unavailable, use only the controller's
+    -- own FloatingCollectable visuals. Never chase the static 27-part map model.
+    if #targets == 0 and visualsFolder then
+        for _, object in ipairs(visualsFolder:GetChildren()) do
+            if object:IsA("Model") and string.lower(object.Name) == "floatingcollectable" then
+                addTarget(object, "CandyCaneChaseVisuals FloatingCollectable")
             end
         end
     end
@@ -2179,6 +2258,98 @@ if candyCaneEffect and candyCaneEffect:IsA("RemoteEvent") then
 else
     candyCaneData.lastEffect = "Effect RemoteEvent not found"
 end
+
+-- The real controller reads Phase and RainData from this event folder.
+-- Effect("RainStarted") remains the primary signal; this attribute watcher is
+-- a fallback for missed/late effects and also supplies exact drop coordinates.
+local function syncCandyCaneEventState()
+    local eventFolder = findCandyCaneRainDataObject()
+    if not eventFolder then return end
+    installCandyCaneRainDataWatcher(eventFolder)
+
+    local phase = tostring(eventFolder:GetAttribute("Phase") or "Unknown")
+    candyCaneData.eventPhase = phase
+    candyCaneData.eventPhaseEndsAt = tonumber(eventFolder:GetAttribute("PhaseEndsAt"))
+    candyCaneData.eventNextRainAt = tonumber(eventFolder:GetAttribute("NextRainAt"))
+
+    local raw = eventFolder:GetAttribute("RainData")
+    local decoded = nil
+    if type(raw) == "string" and raw ~= "" then
+        local ok, value = pcall(function() return HttpService:JSONDecode(raw) end)
+        if ok and type(value) == "table" then
+            decoded = value
+            local drops = value.Drops or value.drops
+            if type(drops) == "table" then
+                candyCaneData.rainDrops = drops
+                candyCaneData.rainDataDropCount = #drops
+            else
+                candyCaneData.rainDrops = {}
+                candyCaneData.rainDataDropCount = 0
+            end
+            candyCaneData.rainDataStart = tonumber(value.Start or value.start)
+            candyCaneData.rainDataEnd = tonumber(value.End or value["end"])
+            candyCaneData.rainDataY = tonumber(value.Y or value.y)
+            candyCaneData.rainDataFall = math.max(tonumber(value.Fall or value.fall) or 1.4, 0.1)
+            candyCaneData.rainDataLifetime = math.max(tonumber(value.Lifetime or value.lifetime) or 45, 1)
+            candyCaneData.rainDataLastRaw = raw
+            local decodedId = value.Id or value.id
+            if decodedId ~= nil and tostring(decodedId) ~= "" then
+                local newRainId = tostring(decodedId)
+                if newRainId ~= tostring(candyCaneData.rainId) then
+                    candyCaneData.rainId = newRainId
+                    candyCaneLiveRainKey = nil
+                    table.clear(candyCaneLiveCandidates)
+                    candyCaneRuntime.movementGeneration += 1
+                    candyCaneRuntime.collecting = false
+                    candyCaneRuntime.collectionRainId = newRainId
+                    candyCaneRuntime.teleportGeneration += 1
+                    candyCaneRuntime.teleporting = false
+                    candyCaneRuntime.teleportRainId = newRainId
+                    candyCaneRuntime.visitedTargets = {}
+                    candyCaneRuntime.teleportVisitedTargets = {}
+                    candyCaneRuntime.targetsReached = 0
+                    candyCaneRuntime.targetsSkipped = 0
+                    candyCaneRuntime.teleportCount = 0
+                    candyCaneRuntime.teleportUnconfirmed = 0
+                    candyCaneRuntime.acceptedProgress = 0
+                end
+            end
+        end
+    end
+
+    if phase == "Raining" then
+        if not candyCaneData.active or candyCaneData.spawnEnded then
+            candyCaneData.active = true
+            candyCaneData.spawnEnded = false
+            candyCaneData.cleanupDeadline = nil
+            candyCaneData.cleanupClosedRainId = nil
+            candyCaneData.pendingCleanupReason = nil
+            candyCaneData.pendingCleanupAt = nil
+            candyCaneRuntime.cleanupGeneration += 1
+        end
+        startCandyCaneLiveTracking()
+        if state.switches.autoCandyCaneChase and not candyCaneRuntime.collecting then
+            pcall(startCandyCaneCollector)
+        end
+        if state.switches.autoCandyCaneTeleport and not candyCaneRuntime.teleporting then
+            pcall(startCandyCaneTeleportCollector)
+        end
+    elseif phase == "Idle" and candyCaneData.active and not candyCaneData.spawnEnded then
+        beginCandyCaneCleanupWindow("Event folder Phase changed to Idle")
+    end
+
+    updateCandyCaneMonitorStatus()
+    updateCandyCaneChaseStatus()
+    updateCandyCaneTeleportStatus()
+end
+
+state.candyCaneSyncEventState = syncCandyCaneEventState
+task.spawn(function()
+    while state.alive and gui.Parent do
+        pcall(syncCandyCaneEventState)
+        task.wait(0.5)
+    end
+end)
 
 -- DataStream's Reformat15 profile payload can arrive as an array of
 -- {path, value} updates OR as nested/keyed tables. Read both shapes.
