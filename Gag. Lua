@@ -683,7 +683,7 @@ do
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
 addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Pathfinds to live pickup points and replans when a route is blocked or stuck.")
-addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Uses timed RainData targets; live pickup models take priority.")
+addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live canes first and confirms pickups against the Kitsune Candy Canes balance.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
 local CANDY_CANE_WALK_SPEED = 60
 
@@ -2601,61 +2601,54 @@ local function startCandyCaneTeleportCollector()
                     .. " | teleporting to candidate; checking server progress."
                 updateCandyCaneTeleportStatus()
 
-                -- RainCollected is not exposed as a readable Value/attribute in
-                -- every client. Live FloatingCollectable models are the pickup
-                -- targets; server progress is optional confirmation, not a gate.
-                local before = tonumber(candyCaneData.rainCollected)
+                -- The Kitsune exchange uses the persistent CandyCanes balance.
+                -- RainCollected is a separate rain-progress field, so snapshot both.
+                local beforeCandyCanes = tonumber(candyCaneData.candyCanes)
+                local beforeRainCollected = tonumber(candyCaneData.rainCollected)
                 candyCaneRuntime.movementGeneration += 1
                 local movementGeneration = candyCaneRuntime.movementGeneration
+
+                -- The controller's collection checks include a movement-speed
+                -- ceiling. Use the bounded step route (2 studs per 0.05s ~= 40
+                -- studs/s) before humanoid pathfinding; instant CFrame jumps can
+                -- look successful locally while being rejected by server checks.
                 local moveCallOK, moved, movementReason = pcall(function()
-                    -- Try the game's own teleport module first. This removes the
-                    -- old near-target-only behavior when the module accepts the
-                    -- RainData CFrame as a destination.
-                    local gameReached, gameReason = tryCandyCaneGameTeleport(
-                        root, nextTarget.position, movementGeneration
-                    )
-                    if gameReached then
-                        return true, gameReason
-                    end
-
-                    -- Use the same character:PivotTo approach as the standalone
-                    -- test, without its 22-stud distance gate. Confirm locally
-                    -- before considering the move complete.
-                    local pivotReached, pivotReason = tryCandyCanePivotTo(
-                        character, root, nextTarget.position, movementGeneration
-                    )
-                    if pivotReached then
-                        return true, pivotReason .. " | " .. tostring(gameReason)
-                    end
-
-                    -- Preserve the existing safer movement fallbacks for game
-                    -- versions that reject arbitrary TeleportPlayer/PivotTo calls.
                     local safeReached, safeReason = moveCandyCaneSafeStep(
                         humanoid, root, nextTarget.position, movementGeneration, nextTarget.instance
                     )
                     if safeReached then
-                        return true, safeReason .. " | teleport fallbacks: "
-                            .. tostring(gameReason) .. " | " .. tostring(pivotReason)
+                        return true, "Speed-limited approach | " .. tostring(safeReason)
                     end
 
                     local walked, walkReason = moveCandyCaneCharacter(
                         humanoid, root, nextTarget.position, movementGeneration
                     )
                     if walked then
-                        return true, "Pathfinding fallback after " .. tostring(safeReason)
+                        return true, "Humanoid pathfinding after safe-step: " .. tostring(safeReason)
                     end
-                    return false, tostring(gameReason)
-                        .. " | " .. tostring(pivotReason)
-                        .. " | safe-step: " .. tostring(safeReason)
-                        .. " | path fallback: " .. tostring(walkReason)
+
+                    return false, "Safe-step: " .. tostring(safeReason)
+                        .. " | pathfinding: " .. tostring(walkReason)
                 end)
                 local teleportOK = moveCallOK and moved == true
                 local teleportError = moveCallOK and movementReason or moved
 
-                local after = before
+                local afterCandyCanes = beforeCandyCanes
+                local afterRainCollected = beforeRainCollected
                 local targetRemoved = false
+
+                local function refreshCandyCaneProgress()
+                    afterCandyCanes = tonumber(candyCaneData.candyCanes)
+                    afterRainCollected = tonumber(candyCaneData.rainCollected)
+                    local currencyChanged = beforeCandyCanes ~= nil
+                        and afterCandyCanes ~= nil and afterCandyCanes > beforeCandyCanes
+                    local rainChanged = beforeRainCollected ~= nil
+                        and afterRainCollected ~= nil and afterRainCollected > beforeRainCollected
+                    return currencyChanged, rainChanged
+                end
+
                 if teleportOK then
-                    local deadline = os.clock() + 2.0
+                    local deadline = os.clock() + 3.0
                     while os.clock() < deadline do
                         if generation ~= candyCaneRuntime.teleportGeneration
                             or movementGeneration ~= candyCaneRuntime.movementGeneration
@@ -2665,27 +2658,26 @@ local function startCandyCaneTeleportCollector()
                             break
                         end
                         task.wait(0.1)
-                        after = tonumber(candyCaneData.rainCollected)
-                        if before and after and after > before then break end
+                        local currencyChanged, rainChanged = refreshCandyCaneProgress()
+                        if currencyChanged or rainChanged then break end
                         if not isCandyCaneTeleportTargetStillAvailable(nextTarget) then
                             targetRemoved = true
                             break
                         end
                     end
 
-                    -- If the bounded CFrame steps reached the area but did not
-                    -- trigger a server pickup, make a short pathfinding approach
-                    -- from outside the pickup radius and walk in normally. Do
-                    -- not approach a visual that has already disappeared.
+                    -- If neither server counter changed and the visual remains,
+                    -- make a normal final approach from outside the pickup radius.
+                    local currencyChanged, rainChanged = refreshCandyCaneProgress()
                     if not targetRemoved
-                        and before and after and after <= before
+                        and not currencyChanged and not rainChanged
                         and generation == candyCaneRuntime.teleportGeneration
                         and movementGeneration == candyCaneRuntime.movementGeneration
                         and state.switches.autoCandyCaneTeleport
                         and candyCaneData.active
                         and root.Parent then
                         candyCaneRuntime.teleportDiagnostic =
-                            "Short-step route got no server confirmation; trying a normal path approach."
+                            "No currency/progress update yet; trying a short normal approach."
                         updateCandyCaneTeleportStatus()
 
                         local away = root.Position - nextTarget.position
@@ -2704,7 +2696,7 @@ local function startCandyCaneTeleportCollector()
                             moveCandyCaneCharacter(
                                 humanoid, root, nextTarget.position, movementGeneration
                             )
-                            local approachDeadline = os.clock() + 1.8
+                            local approachDeadline = os.clock() + 2.5
                             while os.clock() < approachDeadline do
                                 if generation ~= candyCaneRuntime.teleportGeneration
                                     or movementGeneration ~= candyCaneRuntime.movementGeneration
@@ -2714,8 +2706,8 @@ local function startCandyCaneTeleportCollector()
                                     break
                                 end
                                 task.wait(0.1)
-                                after = tonumber(candyCaneData.rainCollected)
-                                if before and after and after > before then break end
+                                local currencyUpdated, rainUpdated = refreshCandyCaneProgress()
+                                if currencyUpdated or rainUpdated then break end
                                 if not isCandyCaneTeleportTargetStillAvailable(nextTarget) then
                                     targetRemoved = true
                                     break
@@ -2730,22 +2722,33 @@ local function startCandyCaneTeleportCollector()
                     targetRemoved = true
                 end
 
-                if before and after and after > before then
-                    local gained = after - before
+                local currencyChanged, rainChanged = refreshCandyCaneProgress()
+                if currencyChanged then
+                    local gained = afterCandyCanes - beforeCandyCanes
                     candyCaneRuntime.teleportCount += 1
                     candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = 99
-                    candyCaneRuntime.teleportDiagnostic = "Server confirmed progress +"
-                        .. tostring(gained) .. " (" .. tostring(before)
-                        .. " -> " .. tostring(after) .. ")."
+                    candyCaneRuntime.teleportDiagnostic = "Kitsune Candy Canes balance confirmed +"
+                        .. tostring(gained) .. " (" .. tostring(beforeCandyCanes)
+                        .. " -> " .. tostring(afterCandyCanes) .. ")."
+                    if rainChanged then
+                        candyCaneRuntime.teleportDiagnostic = candyCaneRuntime.teleportDiagnostic
+                            .. " RainCollected +" .. tostring(afterRainCollected - beforeRainCollected) .. "."
+                    end
+                elseif rainChanged then
+                    candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = 99
+                    candyCaneRuntime.teleportDiagnostic = "RainCollected confirmed +"
+                        .. tostring(afterRainCollected - beforeRainCollected)
+                        .. ", but Kitsune Candy Canes balance did not change yet ("
+                        .. tostring(beforeCandyCanes) .. " -> " .. tostring(afterCandyCanes) .. ")."
                 elseif targetRemoved then
-                    -- The live model is no longer present/visible. It may have
-                    -- been collected before its DataStream progress update arrived,
-                    -- or it may have expired. In either case its old position is
-                    -- no longer a valid target, so advance to the next live cane.
+                    -- A vanished visual is no longer a usable target, but it is
+                    -- not counted as a Kitsune currency pickup without DataStream
+                    -- confirmation from CandyCanes (or RainCollected).
+                    candyCaneRuntime.teleportUnconfirmed += 1
                     candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = 99
                     candyCaneRuntime.teleportDiagnostic =
-                        "FloatingCollectable cleared from the world; advancing to the next cane. "
-                        .. "Server progress may sync separately."
+                        "FloatingCollectable disappeared, but neither CandyCanes nor RainCollected increased. "
+                        .. "Skipped without counting it as a successful pickup."
                 else
                     candyCaneRuntime.teleportUnconfirmed += 1
                     local previousAttempts = tonumber(candyCaneRuntime.teleportVisitedTargets[nextTarget.key]) or 0
@@ -2755,8 +2758,8 @@ local function startCandyCaneTeleportCollector()
                             .. tostring(teleportError)
                     else
                         candyCaneRuntime.teleportDiagnostic = previousAttempts + 1 < 2
-                            and "Reached the route endpoint; waiting for server pickup confirmation. Will retry once."
-                            or "No RainCollected increase after two attempts; candidate marked unconfirmed."
+                            and "No CandyCanes/RainCollected update; will retry this target once."
+                            or "No CandyCanes/RainCollected increase after two attempts; candidate marked unconfirmed."
                     end
                 end
                 updateCandyCaneTeleportStatus()
