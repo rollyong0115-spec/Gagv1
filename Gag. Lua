@@ -625,7 +625,12 @@ addToggle("jingleOrnament", "Ornament Sprinkler", "Jingle Bells Shop | stock-tri
 addToggle("jingleCrate", "Wrapped Crate", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleFirework", "Christmas Firework", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleGlacier", "Glacier Egg", "Jingle Bells Shop | stock-triggered", eventShopPanel)
-addToggle("jinglePeppermint", "PEPPERMINT", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleRainbowLights", "Rainbow Christmas Lights", "Jingle Bells Shop | 110 Jingle Bells | stock-triggered", eventShopPanel)
+addToggle("jingleOrnamentCrate", "Ornament Crate", "Jingle Bells Shop | 80 Jingle Bells | stock-triggered", eventShopPanel)
+addToggle("jingleChristmasTrainset", "Christmas Trainset", "Jingle Bells Shop | 220 Jingle Bells | stock-triggered", eventShopPanel)
+addToggle("jingleHollyEggnog", "Holly Eggnog", "Jingle Bells Shop | 200 Jingle Bells | stock-triggered", eventShopPanel)
+addToggle("jingleNeonReindeerStake", "Neon Reindeer Stake", "Jingle Bells Shop | 300 Jingle Bells | stock-triggered", eventShopPanel)
+addToggle("jinglePeppermint", "Peppermint Fence", "Jingle Bells Shop | 1,000 Jingle Bells | stock-triggered", eventShopPanel)
 addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 
 section("TINSEL THE ELF")
@@ -6206,7 +6211,12 @@ local christmasShopItems = {
     {key = "jingleCrate", name = "Wrapped Crate", shopName = "Jingle Bells Shop"},
     {key = "jingleFirework", name = "Christmas Firework", shopName = "Jingle Bells Shop"},
     {key = "jingleGlacier", name = "Glacier Egg", shopName = "Jingle Bells Shop"},
-    {key = "jinglePeppermint", name = "PEPPERMINT", shopName = "Jingle Bells Shop"},
+    {key = "jingleRainbowLights", name = "Rainbow Christmas Lights", shopName = "Jingle Bells Shop", price = 110},
+    {key = "jingleOrnamentCrate", name = "Ornament Crate", shopName = "Jingle Bells Shop", price = 80},
+    {key = "jingleChristmasTrainset", name = "Christmas Trainset", shopName = "Jingle Bells Shop", price = 220},
+    {key = "jingleHollyEggnog", name = "Holly Eggnog", shopName = "Jingle Bells Shop", price = 200},
+    {key = "jingleNeonReindeerStake", name = "Neon Reindeer Stake", shopName = "Jingle Bells Shop", price = 300},
+    {key = "jinglePeppermint", name = "Peppermint Fence", aliases = {"PEPPERMINT"}, shopName = "Jingle Bells Shop", price = 1000},
     {key = "jingleChristmasSprinkler", name = "Christmas Sprinkler", shopName = "Jingle Bells Shop"},
 }
 
@@ -6228,8 +6238,18 @@ local function runChristmasShopItem(item, now)
     if not frame or not frame.Visible then return end
     local scrolling = frame:FindFirstChild("ScrollingFrame")
     local card = scrolling and scrolling:FindFirstChild(item.name)
+    if not card and scrolling and type(item.aliases) == "table" then
+        for _, alias in ipairs(item.aliases) do
+            card = scrolling:FindFirstChild(tostring(alias))
+            if card then break end
+        end
+    end
     if not card then return end
 
+    -- Use the actual GUI card name for both the stock cache and purchase
+    -- request. This supports older internal IDs such as "PEPPERMINT" while
+    -- keeping the user-facing toggle named "Peppermint Fence".
+    local shopItemName = card.Name
     local mainFrame = card:FindFirstChild("Main_Frame")
     local stockText = mainFrame and mainFrame:FindFirstChild("Stock_Text")
     local buyFrame = card:FindFirstChild("Frame")
@@ -6243,14 +6263,15 @@ local function runChristmasShopItem(item, now)
         return
     end
     if noStock and noStock.Visible then return end
-    if lastChristmasBuyStock[item.name] == currentStock then return end
+    if lastChristmasBuyStock[shopItemName] == currentStock then return end
 
-    lastChristmasBuyStock[item.name] = currentStock
-    local ok = fireRemote("BuyEventShopStock", item.name, item.shopName)
+    lastChristmasBuyStock[shopItemName] = currentStock
+    local ok = fireRemote("BuyEventShopStock", shopItemName, item.shopName)
     if ok then
-        log(item.name .. " purchase request sent | stock displayed: " .. currentStock)
+        log(shopItemName .. " purchase request sent | stock displayed: " .. currentStock
+            .. (item.price and (" | listed price: " .. tostring(item.price) .. " Jingle Bells") or ""))
     else
-        log(item.name .. " purchase request could not be sent.")
+        log(shopItemName .. " purchase request could not be sent.")
     end
 end
 
