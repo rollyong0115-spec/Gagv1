@@ -2722,6 +2722,24 @@ local function startCandyCaneTeleportCollector()
                     targetRemoved = true
                 end
 
+                -- A controller can remove the local visual just before the
+                -- profile DataStream packet arrives. Give the two counters a
+                -- short final sync window before classifying it as unconfirmed.
+                if targetRemoved then
+                    local lateSyncDeadline = os.clock() + 1.5
+                    while os.clock() < lateSyncDeadline do
+                        if generation ~= candyCaneRuntime.teleportGeneration
+                            or movementGeneration ~= candyCaneRuntime.movementGeneration
+                            or not state.switches.autoCandyCaneTeleport
+                            or not candyCaneData.active then
+                            break
+                        end
+                        task.wait(0.1)
+                        local currencyUpdated, rainUpdated = refreshCandyCaneProgress()
+                        if currencyUpdated or rainUpdated then break end
+                    end
+                end
+
                 local currencyChanged, rainChanged = refreshCandyCaneProgress()
                 if currencyChanged then
                     local gained = afterCandyCanes - beforeCandyCanes
