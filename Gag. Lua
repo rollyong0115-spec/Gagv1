@@ -467,7 +467,7 @@ local function addToggle(key, title, description, parent)
         toggleButton.BackgroundColor3 = state.switches[key] and colors.accent or colors.tile
 
         -- Candy Cane Chase owns the character-movement slot. Auto Walk and
-        -- Auto Walk+ are separate walking strategies, never two concurrent workers.
+        -- Auto TP are two movement strategies, never two concurrent workers.
         if state.switches[key] and key == "autoCandyCaneChase" then
             state.switches.autoCandyCaneTeleport = false
             local other = state.toggleButtons.autoCandyCaneTeleport
@@ -492,7 +492,7 @@ local function addToggle(key, title, description, parent)
                 pcall(state.candyCaneStop)
             end
             if updateCandyCaneChaseStatus then
-                updateCandyCaneChaseStatus("Paused | Auto Walk+ has exclusive Candy Cane movement priority.")
+                updateCandyCaneChaseStatus("Paused | Auto TP has exclusive Candy Cane movement priority.")
             end
         end
 
@@ -688,7 +688,7 @@ do
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
 addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Pathfinds to live pickup points and replans when a route is blocked or stuck.")
-addToggle("autoCandyCaneTeleport", "Auto Walk+ Candy Canes (BETA)", "Walks to live canes and timed RainData targets using Humanoid pathfinding only; no teleport or CFrame movement.")
+addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live canes first and confirms pickups against the Kitsune Candy Canes balance.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
 local CANDY_CANE_WALK_SPEED = 60
 
@@ -737,7 +737,7 @@ local candyCaneData = {
 local candyCaneStatus = hint("CANDY CANE CHASE | Monitor OFF | Waiting for event data.", 86)
 local candyCaneWorldStatus = hint("WORLD SCAN | Not scanned. Scan during a Candy Cane rain.", 34)
 local candyCaneChaseStatus = hint("AUTO WALK | OFF | Waiting for you to enable it.", 44)
-local candyCaneTeleportStatus = hint("AUTO WALK+ | OFF | Waiting for you to enable it.", 58)
+local candyCaneTeleportStatus = hint("AUTO TP | OFF | Waiting for you to enable it.", 58)
 local candyCaneRuntime = {
     movementGeneration = 0,
     collectionGeneration = 0,
@@ -804,8 +804,8 @@ updateCandyCaneTeleportStatus = function(message)
     if message then candyCaneRuntime.teleportDiagnostic = tostring(message) end
     local enabled = state.switches.autoCandyCaneTeleport == true
     local rain = candyCanePhaseLabel()
-    local mode = candyCaneRuntime.teleporting and "WALKING" or "IDLE"
-    candyCaneTeleportStatus.Text = "AUTO WALK+ | " .. (enabled and "ON" or "OFF")
+    local mode = candyCaneRuntime.teleporting and "TELEPORTING" or "IDLE"
+    candyCaneTeleportStatus.Text = "AUTO TP | " .. (enabled and "ON" or "OFF")
         .. " | " .. rain .. " | " .. mode
         .. "\nRain ID: " .. tostring(candyCaneData.rainId)
         .. " | Stops: " .. tostring(candyCaneRuntime.teleportCount)
@@ -1582,13 +1582,13 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "Monitor: " .. (state.switches.candyCaneMonitor and "ON" or "OFF"),
         "Auto Walk Toggle: " .. (state.switches.autoCandyCaneChase and "ON" or "OFF"),
         "Auto TP Toggle: " .. (state.switches.autoCandyCaneTeleport and "ON" or "OFF"),
-        "Walk+ confirmed pickups: " .. tostring(candyCaneRuntime.teleportCount),
-        "Walk+ unconfirmed routes: " .. tostring(candyCaneRuntime.teleportUnconfirmed),
-        "Walk+ candidates: " .. tostring(candyCaneRuntime.teleportTargetsTotal),
-        "Live visual targets: " .. tostring(candyCaneRuntime.teleportLiveTargets or 0),
-        "RainData walking targets: " .. tostring(candyCaneRuntime.teleportPredictedTargets or 0),
-        "Walk+ target: " .. tostring(candyCaneRuntime.teleportCurrentTarget),
-        "Walk+ status: " .. tostring(candyCaneRuntime.teleportDiagnostic),
+        "Teleport stops: " .. tostring(candyCaneRuntime.teleportCount),
+        "Teleport unconfirmed: " .. tostring(candyCaneRuntime.teleportUnconfirmed),
+        "Teleport candidates: " .. tostring(candyCaneRuntime.teleportTargetsTotal),
+        "Teleport live visuals: " .. tostring(candyCaneRuntime.teleportLiveTargets or 0),
+        "Teleport RainData predictions: " .. tostring(candyCaneRuntime.teleportPredictedTargets or 0),
+        "Teleport target: " .. tostring(candyCaneRuntime.teleportCurrentTarget),
+        "Teleport status: " .. tostring(candyCaneRuntime.teleportDiagnostic),
         "Collection Window Open: " .. tostring(candyCaneData.active),
         "Event Folder Phase: " .. tostring(candyCaneData.eventPhase),
         "RainData Drop Count: " .. tostring(candyCaneData.rainDataDropCount),
@@ -1969,10 +1969,152 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
     return false, lastReason .. " after " .. tostring(maxReplans) .. " path attempts"
 end
 
+-- The TP mode uses bounded 2-stud steps (about 40 studs/second), not one
+-- instantaneous CFrame jump. A raycast sends obstructed routes to pathfinding.
+local function moveCandyCaneSafeStep(humanoid, root, targetPosition, generation, targetInstance)
+    if not candyCaneMovementValid(humanoid, root, generation) then
+        return false, "Movement cancelled"
+    end
+    if (root.Position - targetPosition).Magnitude <= 6 then
+        return true, "Already near target"
+    end
+
+    local character = root:FindFirstAncestorOfClass("Model")
+    local exclude = {}
+    if character then exclude[#exclude + 1] = character end
+    local visuals = workspace:FindFirstChild("CandyCaneChaseVisuals")
+    if visuals then exclude[#exclude + 1] = visuals end
+    local chaseModel = workspace:FindFirstChild("CandyCaneChaseModel", true)
+    if chaseModel then exclude[#exclude + 1] = chaseModel end
+    if targetInstance and targetInstance:IsDescendantOf(workspace) then
+        exclude[#exclude + 1] = targetInstance
+    end
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = exclude
+    local rayOrigin = root.Position + Vector3.new(0, 1.5, 0)
+    local rayDirection = targetPosition - rayOrigin
+    local hit = workspace:Raycast(rayOrigin, rayDirection, params)
+    if hit then
+        return false, "Obstruction detected: " .. tostring(hit.Instance.Name)
+    end
+
+    local startPosition = root.Position
+    local startRotation = root.CFrame.Rotation
+    local distance = (targetPosition - startPosition).Magnitude
+    local steps = math.max(1, math.ceil(distance / 2))
+    for step = 1, steps do
+        if not candyCaneMovementValid(humanoid, root, generation) then
+            return false, "Movement cancelled"
+        end
+        local nextPosition = startPosition:Lerp(targetPosition, step / steps)
+        local moved, moveError = pcall(function()
+            root.CFrame = CFrame.new(nextPosition) * startRotation
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+        if not moved then
+            return false, "Safe-step movement failed: " .. tostring(moveError)
+        end
+        task.wait(0.05)
+    end
+
+    return (root.Position - targetPosition).Magnitude <= 7, "Safe-step route complete"
+end
+
+-- Prefer the same game-owned movement module used by TeleportUIController.
+-- Its call signature is (LocalPlayer, destination CFrame, destination label).
+-- If the game module rejects an arbitrary pickup coordinate, try the standalone
+-- character PivotTo method, then retain the existing safe-step/pathfinding route.
+local candyCaneTeleportPlayerFunction = nil
+local candyCaneTeleportPlayerLoadAttempted = false
+
+local function tryCandyCaneGameTeleport(root, targetPosition, generation)
+    if not candyCaneTeleportPlayerLoadAttempted then
+        candyCaneTeleportPlayerLoadAttempted = true
+        local modules = RS:FindFirstChild("Modules")
+        local teleportModule = modules and modules:FindFirstChild("TeleportPlayer")
+        if teleportModule and teleportModule:IsA("ModuleScript") then
+            local requireOK, returned = pcall(require, teleportModule)
+            if requireOK and type(returned) == "function" then
+                candyCaneTeleportPlayerFunction = returned
+            elseif not requireOK then
+                return false, "TeleportPlayer module load failed: " .. tostring(returned)
+            else
+                return false, "TeleportPlayer module did not return a function"
+            end
+        else
+            return false, "ReplicatedStorage.Modules.TeleportPlayer not found"
+        end
+    end
+
+    if type(candyCaneTeleportPlayerFunction) ~= "function" then
+        return false, "TeleportPlayer function unavailable"
+    end
+    if not root or not root.Parent then
+        return false, "HumanoidRootPart unavailable"
+    end
+
+    local destination = CFrame.new(targetPosition) * root.CFrame.Rotation
+    local callOK, callError = pcall(
+        candyCaneTeleportPlayerFunction,
+        player,
+        destination,
+        "Candy Cane"
+    )
+    if not callOK then
+        return false, "TeleportPlayer call failed: " .. tostring(callError)
+    end
+
+    local deadline = os.clock() + 2.0
+    while os.clock() < deadline do
+        if not root.Parent or generation ~= candyCaneRuntime.movementGeneration then
+            return false, "TeleportPlayer check cancelled"
+        end
+        if (root.Position - targetPosition).Magnitude <= 12 then
+            return true, "Game TeleportPlayer reached target"
+        end
+        task.wait(0.05)
+    end
+
+    return false, "TeleportPlayer call returned but target position was not confirmed"
+end
+
+local function tryCandyCanePivotTo(character, root, targetPosition, generation)
+    if not character or not character.Parent or not root or not root.Parent then
+        return false, "Character/RootPart unavailable"
+    end
+    if generation ~= candyCaneRuntime.movementGeneration then
+        return false, "PivotTo cancelled"
+    end
+
+    local targetCFrame = CFrame.new(targetPosition) * root.CFrame.Rotation
+    local pivotOK, pivotError = pcall(function()
+        character:PivotTo(targetCFrame)
+    end)
+    if not pivotOK then
+        return false, "Character PivotTo failed: " .. tostring(pivotError)
+    end
+
+    local deadline = os.clock() + 0.9
+    while os.clock() < deadline do
+        if not root.Parent or generation ~= candyCaneRuntime.movementGeneration then
+            return false, "PivotTo check cancelled"
+        end
+        if (root.Position - targetPosition).Magnitude <= 12 then
+            return true, "Character PivotTo reached target"
+        end
+        task.wait(0.05)
+    end
+
+    return false, "PivotTo was not confirmed; " ..
+        string.format("%.1f studs away", (root.Position - targetPosition).Magnitude)
+end
+
 local function startCandyCaneCollector()
     if not state.alive or not state.switches.autoCandyCaneChase then return end
     if state.switches.autoCandyCaneTeleport then
-        updateCandyCaneChaseStatus("Auto Walk+ is also ON; turn OFF one mode so they do not fight over your character.")
+        updateCandyCaneChaseStatus("Auto TP is also ON; turn OFF one mode so they do not fight over your character.")
         return
     end
     if not candyCaneData.active then
@@ -2363,7 +2505,7 @@ state.candyCaneTeleportStop = function()
     restoreCandyCaneWalkSpeed()
     candyCaneRuntime.teleporting = false
     candyCaneRuntime.teleportCurrentTarget = "Stopped"
-    updateCandyCaneTeleportStatus("Auto Walk+ stopped.")
+    updateCandyCaneTeleportStatus("Auto TP stopped.")
 end
 
 local function startCandyCaneTeleportCollector()
@@ -2461,7 +2603,7 @@ local function startCandyCaneTeleportCollector()
                     .. " @ " .. nextTarget.key
                 candyCaneRuntime.teleportDiagnostic = sourceLabel
                     .. " | " .. (nextTarget.predicted and "predicted drop" or "live pickup")
-                    .. " | walking to candidate with Humanoid pathfinding; checking server progress."
+                    .. " | teleporting to candidate; checking server progress."
                 updateCandyCaneTeleportStatus()
 
                 -- The Kitsune exchange uses the persistent CandyCanes balance.
@@ -2471,16 +2613,30 @@ local function startCandyCaneTeleportCollector()
                 candyCaneRuntime.movementGeneration += 1
                 local movementGeneration = candyCaneRuntime.movementGeneration
 
-                -- Walk to every live or predicted pickup through Roblox Humanoid
-                -- pathfinding. This route uses normal character movement only
-                -- and never changes the character's CFrame directly.
+                -- The controller's collection checks include a movement-speed
+                -- ceiling. Use the bounded step route (2 studs per 0.05s ~= 40
+                -- studs/s) before humanoid pathfinding; instant CFrame jumps can
+                -- look successful locally while being rejected by server checks.
                 local moveCallOK, moved, movementReason = pcall(function()
-                    return moveCandyCaneCharacter(
+                    local safeReached, safeReason = moveCandyCaneSafeStep(
+                        humanoid, root, nextTarget.position, movementGeneration, nextTarget.instance
+                    )
+                    if safeReached then
+                        return true, "Speed-limited approach | " .. tostring(safeReason)
+                    end
+
+                    local walked, walkReason = moveCandyCaneCharacter(
                         humanoid, root, nextTarget.position, movementGeneration
                     )
+                    if walked then
+                        return true, "Humanoid pathfinding after safe-step: " .. tostring(safeReason)
+                    end
+
+                    return false, "Safe-step: " .. tostring(safeReason)
+                        .. " | pathfinding: " .. tostring(walkReason)
                 end)
-                local walkOK = moveCallOK and moved == true
-                local walkError = moveCallOK and movementReason or moved
+                local teleportOK = moveCallOK and moved == true
+                local teleportError = moveCallOK and movementReason or moved
 
                 local afterCandyCanes = beforeCandyCanes
                 local afterRainCollected = beforeRainCollected
@@ -2496,7 +2652,7 @@ local function startCandyCaneTeleportCollector()
                     return currencyChanged, rainChanged
                 end
 
-                if walkOK then
+                if teleportOK then
                     local deadline = os.clock() + 3.0
                     while os.clock() < deadline do
                         if generation ~= candyCaneRuntime.teleportGeneration
@@ -2526,7 +2682,7 @@ local function startCandyCaneTeleportCollector()
                         and candyCaneData.active
                         and root.Parent then
                         candyCaneRuntime.teleportDiagnostic =
-                            "No currency/progress update yet; walking a short final approach."
+                            "No currency/progress update yet; trying a short normal approach."
                         updateCandyCaneTeleportStatus()
 
                         local away = root.Position - nextTarget.position
@@ -2620,9 +2776,9 @@ local function startCandyCaneTeleportCollector()
                     candyCaneRuntime.teleportUnconfirmed += 1
                     local previousAttempts = tonumber(candyCaneRuntime.teleportVisitedTargets[nextTarget.key]) or 0
                     candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = previousAttempts + 1
-                    if not walkOK then
+                    if not teleportOK then
                         candyCaneRuntime.teleportDiagnostic = "Route failed: "
-                            .. tostring(walkError)
+                            .. tostring(teleportError)
                     else
                         candyCaneRuntime.teleportDiagnostic = previousAttempts + 1 < 2
                             and "No CandyCanes/RainCollected update; will retry this target once."
