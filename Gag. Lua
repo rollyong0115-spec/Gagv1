@@ -692,10 +692,10 @@ addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live c
 local CANDY_CANE_CLEANUP_SECONDS = 180
 -- Adaptive Auto Walk speeds. Normal keeps the proven baseline; urgent targets
 -- get a temporary boost, while the final approach slows down for pickup range.
-local CANDY_CANE_WALK_SPEED = 70
-local CANDY_CANE_URGENT_WALK_SPEED = 100
-local CANDY_CANE_APPROACH_WALK_SPEED = 36
-local CANDY_CANE_APPROACH_DISTANCE = 16
+local CANDY_CANE_WALK_SPEED = 85
+local CANDY_CANE_URGENT_WALK_SPEED = 115
+local CANDY_CANE_APPROACH_WALK_SPEED = 42
+local CANDY_CANE_APPROACH_DISTANCE = 14
 local CANDY_CANE_URGENT_BUFFER_SECONDS = 5
 -- Mirrored from the official CandyCaneChaseController proximity/timing checks.
 local CANDY_CANE_COLLECT_RADIUS = 6
@@ -1957,7 +1957,17 @@ end
 
 -- Recompute paths after blocked waypoints or stalled movement. If the path
 -- solver still fails, make one short direct-walk recovery attempt.
-local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation, targetInstance, targetIsLive, targetExpiresAt, rushForExpiry)
+local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation, targetInstance, targetIsLive, targetExpiresAt, rushForExpiry, shouldRetarget)
+    local function detectBetterTarget()
+        if type(shouldRetarget) ~= "function" then return false, nil end
+        local ok, shouldSwitch, switchReason = pcall(shouldRetarget)
+        if ok and shouldSwitch then
+            pcall(function() humanoid:MoveTo(root.Position) end)
+            return true, tostring(switchReason or "A better target appeared.")
+        end
+        return false, nil
+    end
+
     local travelSpeed = rushForExpiry and CANDY_CANE_URGENT_WALK_SPEED
         or CANDY_CANE_WALK_SPEED
     local travelMode = rushForExpiry and "URGENT RUSH" or "NORMAL"
@@ -2060,6 +2070,13 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
                             if blockedConnection then pcall(function() blockedConnection:Disconnect() end) end
                             return false, "Live pickup disappeared; refreshing target list"
                         end
+                        local shouldSwitch, switchReason = detectBetterTarget()
+                        if shouldSwitch then
+                            if blockedConnection then
+                                pcall(function() blockedConnection:Disconnect() end)
+                            end
+                            return false, switchReason or "Switching to a better target.", true
+                        end
                         refreshMovementSpeed()
                         if blocked then
                             lastReason = "Path blocked at waypoint " .. tostring(waypointIndex)
@@ -2135,6 +2152,11 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
         end
         if targetIsLive and (not targetInstance or not targetInstance.Parent) then
             return false, "Live pickup disappeared during direct recovery"
+        end
+        local shouldSwitch, switchReason = detectBetterTarget()
+        if shouldSwitch then
+            pcall(function() humanoid:MoveTo(root.Position) end)
+            return false, switchReason or "Switching to a better target.", true
         end
         refreshMovementSpeed()
         local remaining = (root.Position - targetPosition).Magnitude
@@ -2303,7 +2325,7 @@ local function startCandyCaneCollector()
     candyCaneRuntime.approachSpeedTransitions = 0
     candyCaneRuntime.currentTarget = "Watching for random cane spawns"
     candyCaneRuntime.diagnostic = speedApplied
-        and "Adaptive speed active | 70 normal / 100 urgent / 36 final approach."
+        and "Adaptive speed active | 85 normal / 115 urgent / 42 final approach."
         or "WalkSpeed unavailable | shortest-route collection at current speed."
     updateCandyCaneChaseStatus()
 
@@ -2327,60 +2349,157 @@ local function startCandyCaneCollector()
             )
             candyCaneRuntime.targetsTotal = #targets
 
-            -- RainData indices remain attached to each target for correct
-            -- identity, but walking order is optimized after a drop is live:
-            -- choose the nearest eligible cane, except when another cane is
-            -- close enough to expiry that it needs urgent attention.
-            local nextTarget = nil
-            local nextDistance = math.huge
-            local urgentTarget = nil
-            local urgentExpiry = math.huge
-            local urgentDistance = math.huge
-            local upcomingOpenAt = math.huge
-            local upcomingIndex = nil
             local serverNow = workspace:GetServerTimeNow()
-            -- Use the normal baseline for expiry estimates so a prior
-            -- approach slowdown does not incorrectly make every drop urgent.
-            local moveSpeed = CANDY_CANE_WALK_SPEED
+            local function selectBestCandyCaneTarget(targetList, selectionTime)
+                local bestTarget, bestDistance = nil, math.huge
+                local urgentTarget, urgentExpiry, urgentDistance = nil, math.huge, math.huge
+                local upcomingOpenAt, upcomingIndex = math.huge, nil
+                local moveSpeed = CANDY_CANE_WALK_SPEED
 
-            for _, target in ipairs(targets) do
-                local attempts = tonumber(candyCaneRuntime.visitedTargets[target.key]) or 0
-                if attempts < 2 and target.instance and target.instance.Parent then
-                    local distance = (root.Position - target.position).Magnitude
-                    local dropIndex = tonumber(target.dropIndex)
-                    local collectOpensAt = tonumber(target.collectOpensAt)
-                    local expiresAt = tonumber(target.expiresAt)
+                for _, target in ipairs(targetList) do
+                    local attempts = tonumber(candyCaneRuntime.visitedTargets[target.key]) or 0
+                    if attempts < 2 and target.instance and target.instance.Parent then
+                        local distance = (root.Position - target.position).Magnitude
+                        local dropIndex = tonumber(target.dropIndex)
+                        local collectOpensAt = tonumber(target.collectOpensAt)
+                        local expiresAt = tonumber(target.expiresAt)
 
-                    if dropIndex and collectOpensAt and serverNow < collectOpensAt then
-                        if collectOpensAt < upcomingOpenAt then
-                            upcomingOpenAt = collectOpensAt
-                            upcomingIndex = dropIndex
-                        end
-                    elseif not expiresAt or serverNow < expiresAt then
-                        local travelEstimate = distance / moveSpeed * 2.5 + 5
-                        local timeRemaining = expiresAt
-                            and (expiresAt - serverNow) or math.huge
-                        local expiryIsUrgent = expiresAt
-                            and timeRemaining <= travelEstimate + 5
-
-                        if expiryIsUrgent then
-                            if expiresAt < urgentExpiry
-                                or (expiresAt == urgentExpiry and distance < urgentDistance) then
-                                urgentExpiry = expiresAt
-                                urgentDistance = distance
-                                urgentTarget = target
+                        if dropIndex and collectOpensAt and selectionTime < collectOpensAt then
+                            if collectOpensAt < upcomingOpenAt then
+                                upcomingOpenAt = collectOpensAt
+                                upcomingIndex = dropIndex
                             end
-                        elseif not urgentTarget and distance < nextDistance then
-                            nextDistance = distance
-                            nextTarget = target
+                        elseif not expiresAt or selectionTime < expiresAt then
+                            local travelEstimate = distance / moveSpeed * 2.5 + 5
+                            local timeRemaining = expiresAt
+                                and (expiresAt - selectionTime) or math.huge
+                            local expiryIsUrgent = expiresAt
+                                and timeRemaining <= travelEstimate + 5
+
+                            if expiryIsUrgent then
+                                if expiresAt < urgentExpiry
+                                    or (expiresAt == urgentExpiry and distance < urgentDistance) then
+                                    urgentExpiry = expiresAt
+                                    urgentDistance = distance
+                                    urgentTarget = target
+                                end
+                            elseif not urgentTarget and distance < bestDistance then
+                                bestDistance = distance
+                                bestTarget = target
+                            end
                         end
                     end
                 end
+
+                return urgentTarget or bestTarget, upcomingOpenAt, upcomingIndex
             end
 
-            if urgentTarget then
-                nextTarget = urgentTarget
+            -- Recheck during movement; throttling keeps scans light on mobile.
+            local lastRetargetScanAt = 0
+            local function shouldRetargetCurrentTarget(currentTarget)
+                local nowClock = os.clock()
+                if nowClock - lastRetargetScanAt < 0.65 then return false end
+                lastRetargetScanAt = nowClock
+
+                local latestModel = workspace:FindFirstChild("CandyCaneChaseModel", true)
+                local latestFolder = latestModel
+                    and latestModel:FindFirstChild("CandyCanes", true)
+                local refreshedTargets = getCandyCaneMovementTargets(
+                    latestFolder, latestModel, character, humanoid, root, true
+                )
+                local scanServerTime = workspace:GetServerTimeNow()
+                local refreshedBest = selectBestCandyCaneTarget(refreshedTargets, scanServerTime)
+                if not refreshedBest or refreshedBest.key == currentTarget.key then
+                    return false
+                end
+
+                local currentFresh = nil
+                for _, candidate in ipairs(refreshedTargets) do
+                    if candidate.key == currentTarget.key then
+                        currentFresh = candidate
+                        break
+                    end
+                end
+                if not currentFresh then
+                    return true, "Current cane disappeared or expired; choosing a fresh target."
+                end
+
+                local currentDistance = (root.Position - currentFresh.position).Magnitude
+                local newDistance = (root.Position - refreshedBest.position).Magnitude
+                local currentExpiry = tonumber(currentFresh.expiresAt)
+                local newExpiry = tonumber(refreshedBest.expiresAt)
+                local currentUrgent = currentExpiry ~= nil
+                    and currentExpiry > scanServerTime
+                    and (currentExpiry - scanServerTime)
+                        <= currentDistance / CANDY_CANE_WALK_SPEED * 2.5 + 10
+                local newUrgent = newExpiry ~= nil
+                    and newExpiry > scanServerTime
+                    and (newExpiry - scanServerTime)
+                        <= newDistance / CANDY_CANE_WALK_SPEED * 2.5 + 10
+
+                local plausibleCloser = newDistance <= currentDistance * 0.82
+                    and currentDistance - newDistance >= 12
+                local urgentReplacement = newUrgent
+                    and (not currentUrgent
+                        or (newExpiry and currentExpiry and newExpiry < currentExpiry - 1.5))
+                if not plausibleCloser and not urgentReplacement then
+                    return false
+                end
+
+                -- Compare real path lengths only for a credible replacement.
+                local function estimatePracticalPathDistance(destination)
+                    local pathObject
+                    local ok = pcall(function()
+                        pathObject = game:GetService("PathfindingService"):CreatePath({
+                            AgentRadius = 2,
+                            AgentHeight = 5,
+                            AgentCanJump = true,
+                            AgentCanClimb = true,
+                            WaypointSpacing = 3,
+                        })
+                        pathObject:ComputeAsync(root.Position, destination)
+                    end)
+                    if not ok or not pathObject
+                        or pathObject.Status ~= Enum.PathStatus.Success then
+                        return nil
+                    end
+                    local waypoints = pathObject:GetWaypoints()
+                    if #waypoints < 2 then
+                        return (root.Position - destination).Magnitude
+                    end
+                    local total, previous = 0, root.Position
+                    for _, waypoint in ipairs(waypoints) do
+                        total += (waypoint.Position - previous).Magnitude
+                        previous = waypoint.Position
+                    end
+                    return total
+                end
+
+                local currentPathDistance = estimatePracticalPathDistance(currentFresh.position)
+                local newPathDistance = estimatePracticalPathDistance(refreshedBest.position)
+                if newPathDistance == nil and currentPathDistance ~= nil then
+                    return false
+                end
+
+                if urgentReplacement then
+                    return true, "A closer-expiring cane has priority; rerouting."
+                end
+                if currentPathDistance and newPathDistance then
+                    if newPathDistance <= currentPathDistance * 0.82
+                        and currentPathDistance - newPathDistance >= 10 then
+                        return true, "A shorter reachable path appeared; rerouting."
+                    end
+                    return false
+                end
+                if newDistance <= currentDistance * 0.78
+                    and currentDistance - newDistance >= 14 then
+                    return true, "A substantially closer cane appeared; rerouting."
+                end
+                return false
             end
+
+            local nextTarget, upcomingOpenAt, upcomingIndex =
+                selectBestCandyCaneTarget(targets, serverNow)
 
             if nextTarget then
                 local targetDistance = (root.Position - nextTarget.position).Magnitude
@@ -2397,20 +2516,28 @@ local function startCandyCaneCollector()
                     .. (rushForExpiry and " | URGENT" or "")
                 candyCaneRuntime.diagnostic = tostring(nextTarget.source)
                     .. (rushForExpiry
-                        and " | expiry-critical target; 100 WalkSpeed rush enabled."
-                        or " | normal route; 70 WalkSpeed.")
+                        and " | expiry-critical target; 115 WalkSpeed rush enabled."
+                        or " | normal route; 85 WalkSpeed.")
                     .. " | awaiting server collection confirmation."
                 updateCandyCaneChaseStatus()
 
                 local rainBefore = tonumber(candyCaneData.rainCollected)
                 local balanceBefore = tonumber(candyCaneData.candyCanes)
-                local reached, reason = moveCandyCaneCharacter(
+                local reached, reason, retargeted = moveCandyCaneCharacter(
                     humanoid, root, nextTarget.position, generation,
                     nextTarget.instance, nextTarget.live == true, nextTarget.expiresAt,
-                    rushForExpiry
+                    rushForExpiry,
+                    function()
+                        return shouldRetargetCurrentTarget(nextTarget)
+                    end
                 )
                 if generation ~= candyCaneRuntime.movementGeneration then break end
 
+                if retargeted then
+                    candyCaneRuntime.currentTarget = "Re-evaluating nearby candy canes"
+                    candyCaneRuntime.diagnostic = tostring(reason)
+                    updateCandyCaneChaseStatus()
+                else
                 local rainAfter = tonumber(candyCaneData.rainCollected)
                 local balanceAfter = tonumber(candyCaneData.candyCanes)
 
@@ -2510,6 +2637,7 @@ local function startCandyCaneCollector()
                     end
                 end
                 updateCandyCaneChaseStatus()
+                end
             else
                 if upcomingIndex and upcomingOpenAt < math.huge then
                     local waitFor = math.max(0, upcomingOpenAt - workspace:GetServerTimeNow())
