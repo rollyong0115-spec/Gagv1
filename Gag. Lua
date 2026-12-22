@@ -1,18 +1,18 @@
--- GAG HUB V1 | SPEED TOOLS COMPACT GLASS UI
--- Standalone event edition for Xeno (Windows) / Delta (Android-oriented UI).
--- All automation switches start OFF.
--- Use only in accordance with Roblox and game rules. Game updates may change remotes.
---
--- Features:
---   * Auto Collect All Ripe Fruits (does not filter by Anubis trait)
---   * Auto Anubis collection + submission (uses existing Anubis event remotes)
---   * Smart Collect Pause (10-slot safety buffer; resume at 30 free slots)
---   * Auto Buy Seeds / Gear / Eggs
---   * Auto Jump and opt-in Anti-AFK
---   * Draggable, minimizable UI and cleanup button
---
--- This is a standalone community script, not an official Roblox/ Grow a Garden tool.
--- Executor compatibility is best-effort and has not been tested in a live game session.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -39,8 +39,8 @@ if type(env.GAG_Christmas_Close) == "function" then
     pcall(env.GAG_Christmas_Close)
 end
 
--- Remove orphaned copies of this hub UI left behind by earlier executions.
--- Destroying the old ScreenGui also lets its gui.Parent-guarded workers exit.
+
+
 for _, child in ipairs(playerGui:GetChildren()) do
     if child:IsA("ScreenGui")
         and (child.Name == "GAG_Christmas_Event_Hub_V1"
@@ -466,8 +466,8 @@ local function addToggle(key, title, description, parent)
         toggleButton.Text = state.switches[key] and "ON" or "OFF"
         toggleButton.BackgroundColor3 = state.switches[key] and colors.accent or colors.tile
 
-        -- Candy Cane Chase owns the character-movement slot. Auto Walk and
-        -- Auto TP are two movement strategies, never two concurrent workers.
+        
+        
         if state.switches[key] and key == "autoCandyCaneChase" then
             state.switches.autoCandyCaneTeleport = false
             local other = state.toggleButtons.autoCandyCaneTeleport
@@ -497,8 +497,8 @@ local function addToggle(key, title, description, parent)
         end
 
         if key == "allRipe" and state.switches[key] then
-            -- Queue an immediate first scan instead of waiting for the previous
-            -- four-second cooldown from an earlier toggle session.
+            
+            
             state.lastCollect = -math.huge
             log("Auto Collect All Ripe Fruits enabled; immediate scan queued.")
         elseif key == "selectedPlants" and state.switches[key] then
@@ -564,7 +564,7 @@ hint("Use the left navigation to open shops, events, garden tools, utilities, an
 
 setPage("Shops")
 section("SHOPS")
--- Unified shop menu: one expandable category per shop type.
+
 
 local function shopCategory(title, initiallyOpen)
     local header = button(
@@ -617,7 +617,7 @@ hint("Cosmetics category added. Automatic purchasing will be enabled after its s
 setPage("Events")
 section("EVENT SHOPS")
 local eventShopPanel = shopCategory("CHRISTMAS", false)
--- Only the Christmas items selected by the user are exposed for auto-buy.
+
 addToggle("christmasNutcracker", "Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
 addToggle("christmasNorthStar", "Festive North Star", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
 addToggle("jingleSeedPack", "Festive Wrapped Seed Pack", "Jingle Bells Shop | stock-triggered", eventShopPanel)
@@ -637,10 +637,10 @@ addToggle("jingleIcefish", "Icefish", "Jingle Bells Shop | 3,000 Jingle Bells | 
 section("TINSEL THE ELF")
 addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Keeps collecting ripe crops after gift submission; pauses when your backpack is full.")
 addToggle("christmasGiftSubmit", "Auto Submit Gifts", "Attempts SubmitAll every 1 minute while enabled.")
--- Christmas plant selling is intentionally manual to protect Tinsel gift crops.
+
 local christmasSubmitTimer = hint("TINSEL SUBMIT TIMER | OFF", 32)
 
--- ELFR﻿ED: keep this section intentionally minimal.
+
 section("ELFRED")
 local elfredAutoStatus = hint("ELFRED AUTO SUBMIT | OFF | Waiting", 26)
 addToggle("elfredChristmasCollect", "Collect All Christmas Crops", "Continuously scans your own farm for ripe Christmas crops.")
@@ -683,22 +683,22 @@ connect(elfredCopyReportButton.MouseButton1Click, function()
 end)
 
 do
--- Candy Cane Chase monitor + optional character walking.
--- Auto Walk uses Humanoid movement through the known CandyCanes world model.
--- The manual reward button remains separate from the walking worker.
+
+
+
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
 addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks to the nearest collectible drop; prioritizes any drop close to expiring.")
 addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live canes first and confirms pickups against the Kitsune Candy Canes balance.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
--- Adaptive Auto Walk speeds. Normal keeps the proven baseline; urgent targets
--- get a temporary boost, while the final approach slows down for pickup range.
+
+
 local CANDY_CANE_WALK_SPEED = 90
 local CANDY_CANE_URGENT_WALK_SPEED = 130
 local CANDY_CANE_APPROACH_WALK_SPEED = 52
 local CANDY_CANE_APPROACH_DISTANCE = 12
 local CANDY_CANE_URGENT_BUFFER_SECONDS = 9
--- Mirrored from the official CandyCaneChaseController proximity/timing checks.
+
 local CANDY_CANE_COLLECT_RADIUS = 6
 local CANDY_CANE_COLLECT_VERTICAL_TOLERANCE = 8
 local CANDY_CANE_COLLECT_OPEN_FRACTION = 0.75
@@ -911,8 +911,8 @@ local function candyCaneMetadataMatch(instance)
         return true, "Controller-owned FloatingCollectable model"
     end
 
-    -- Attribute/tag fallbacks are accepted only inside the controller's
-    -- temporary visual folder, never from static map decorations.
+    
+    
     local attributes = {}
     pcall(function() attributes = instance:GetAttributes() end)
     for key, value in pairs(attributes) do
@@ -1091,9 +1091,9 @@ local function startCandyCaneLiveTracking()
         end
     end
 
-    -- Existing explicitly named/tagged objects are accepted too. The visual
-    -- fallback is restricted to recently-added objects to avoid treating
-    -- ordinary red/pink map decorations as collectible items.
+    
+    
+    
     local scanOK, scanError = pcall(function()
         for _, object in ipairs(workspace:GetDescendants()) do
             registerCandyCaneLiveCandidate(object, false)
@@ -1111,8 +1111,8 @@ local function startCandyCaneLiveTracking()
     end
 end
 
--- Cache recently-created world objects even before RainStarted. When the rain
--- begins, this lets the watcher inspect items replicated just before the effect.
+
+
 connect(workspace.DescendantAdded, function(object)
     if not (object:IsA("BasePart") or object:IsA("Model")) then return end
     candyCanePendingWriteIndex = (candyCanePendingWriteIndex % CANDY_CANE_PENDING_MAX) + 1
@@ -1140,7 +1140,7 @@ local function findCandyCaneRainDataObject()
         return eventFolder, eventFolder:GetFullName()
     end
 
-    -- Fallback for older/alternate replication layouts.
+    
     local fallback = RS:FindFirstChild("CandyCaneChase", true)
     if fallback then
         return fallback, fallback:GetFullName()
@@ -1484,8 +1484,8 @@ local function scanCandyCaneWorldObjects()
             end
         end
 
-        -- Inspect the inside of the known event model as well. Its children may
-        -- use generic names, so a name-only Candy/Cane filter would miss them.
+        
+        
         local chaseModel = world:FindFirstChild("CandyCaneChaseModel", true)
         local canesContainer = chaseModel
             and chaseModel:FindFirstChild("CandyCanes", true)
@@ -1659,8 +1659,8 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
     if not copied then print(report) end
 end)
 
--- Adaptive speed is scoped to Candy Cane Auto Walk. Preserve the character's
--- original speed and only restore it if our most recent value is still active.
+
+
 local function restoreCandyCaneWalkSpeed()
     local humanoid = candyCaneRuntime.walkSpeedHumanoid
     local previousSpeed = candyCaneRuntime.walkSpeedBefore
@@ -1669,7 +1669,7 @@ local function restoreCandyCaneWalkSpeed()
         and type(previousSpeed) == "number"
         and type(appliedSpeed) == "number" then
         pcall(function()
-            -- Do not overwrite a speed change made by another game system.
+            
             if math.abs(humanoid.WalkSpeed - appliedSpeed) < 0.05 then
                 humanoid.WalkSpeed = previousSpeed
             end
@@ -1717,7 +1717,7 @@ local function applyCandyCaneWalkSpeed(humanoid, requestedSpeed, mode)
     return ok
 end
 
--- Stop the active walking worker when the toggle is disabled or the rain ends.
+
 state.candyCaneStop = function()
     candyCaneRuntime.movementGeneration += 1
     restoreCandyCaneWalkSpeed()
@@ -1743,9 +1743,9 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
     local matchRadius = 20
     local matchedDrops = {}
 
-    -- Auto Walk should stand on the ground below the cane's X/Z point.
-    -- The official controller checks horizontal distance and a vertical
-    -- tolerance; chasing a falling model's changing Y coordinate is unstable.
+    
+    
+    
     local function getGroundApproachPosition(x, z)
         local exclude = {character}
         if chaseModel then exclude[#exclude + 1] = chaseModel end
@@ -1794,8 +1794,8 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
         local position = candyCaneInstancePosition(object)
         if not position or (position - root.Position).Magnitude > 1200 then return end
 
-        -- Auto Walk approaches the cane's ground point. Auto TP keeps its
-        -- previous live-model position because includeRainData is not set.
+        
+        
         local targetPosition = includeRainData
             and getGroundApproachPosition(position.X, position.Z)
             or position
@@ -1813,15 +1813,15 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
         }
     end
 
-    -- Keep live client visuals as the highest-confidence targets.
+    
     if visualsFolder then
         for _, object in ipairs(visualsFolder:GetDescendants()) do
             addLiveTarget(object)
         end
     end
 
-    -- Match each live visual to its RainData entry when possible. This lets
-    -- live models and numbered predictions share one stable rain/index key.
+    
+    
     for _, target in ipairs(targets) do
         local bestIndex, bestGap = nil, math.huge
         for index, drop in ipairs(drops) do
@@ -1859,16 +1859,16 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
         end
     end
 
-    -- Teleport mode keeps its original source contract: when live visuals exist,
-    -- this helper returns only those visuals. Auto Walk explicitly opts into the
-    -- merged live + RainData list so its new predictions do not alter Auto TP.
+    
+    
+    
     if visualsFolder and not includeRainData then
         return targets
     end
 
-    -- IMPORTANT: RainData is not only a fallback for a missing visuals folder.
-    -- The folder can exist while containing only a few replicated models.
-    -- Merge every still-live numbered drop so valid canes are not ignored.
+    
+    
+    
     local eventFolder = findCandyCaneRainDataObject()
     for index, drop in ipairs(drops) do
         if type(drop) == "table" and not matchedDrops[index] then
@@ -1956,8 +1956,8 @@ local function candyCaneMovementValid(humanoid, root, generation)
         and humanoid.Health > 0
 end
 
--- Recompute paths after blocked waypoints or stalled movement. If the path
--- solver still fails, make one short direct-walk recovery attempt.
+
+
 local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation, targetInstance, targetIsLive, targetExpiresAt, rushForExpiry)
     local travelSpeed = rushForExpiry and CANDY_CANE_URGENT_WALK_SPEED
         or CANDY_CANE_WALK_SPEED
@@ -2119,9 +2119,9 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
         end
     end
 
-    -- Final recovery: use a short direct Humanoid walk when pathfinding
-    -- cannot produce a usable route. This keeps the character moving toward
-    -- open-space pickups without leaving it stuck on a failed path forever.
+    
+    
+    
     local directDeadline = os.clock() + 3.5
     local lastDirectPosition = root.Position
     local lastDirectProgressAt = os.clock()
@@ -2164,9 +2164,9 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
         .. " path attempts; direct recovery did not reach target"
 end
 
--- Auto TP uses the game's teleport module first. If that module does not
--- move to an arbitrary pickup coordinate, try a direct character PivotTo.
--- This collector deliberately has NO walking/pathfinding fallback.
+
+
+
 local candyCaneTeleportPlayerFunction = nil
 local candyCaneTeleportPlayerLoadAttempted = false
 
@@ -2254,8 +2254,8 @@ local function tryCandyCanePivotTo(character, root, targetPosition, generation)
         .. string.format("%.1f studs away", (root.Position - targetPosition).Magnitude)
 end
 
--- Collection is delegated to the official controller. It sends Collect(RainId, Index)
--- only when the cane enters its final-fall collection window and the player is close.
+
+
 local function startCandyCaneCollector()
     if not state.alive or not state.switches.autoCandyCaneChase then return end
     if state.switches.autoCandyCaneTeleport then
@@ -2328,10 +2328,10 @@ local function startCandyCaneCollector()
             )
             candyCaneRuntime.targetsTotal = #targets
 
-            -- RainData indices remain attached to each target for correct
-            -- identity, but walking order is optimized after a drop is live:
-            -- choose the nearest eligible cane, except when another cane is
-            -- close enough to expiry that it needs urgent attention.
+            
+            
+            
+            
             local nextTarget = nil
             local nextDistance = math.huge
             local urgentTarget = nil
@@ -2340,8 +2340,8 @@ local function startCandyCaneCollector()
             local upcomingOpenAt = math.huge
             local upcomingIndex = nil
             local serverNow = workspace:GetServerTimeNow()
-            -- Use the normal baseline for expiry estimates so a prior
-            -- approach slowdown does not incorrectly make every drop urgent.
+            
+            
             local moveSpeed = CANDY_CANE_WALK_SPEED
 
             for _, target in ipairs(targets) do
@@ -2416,9 +2416,9 @@ local function startCandyCaneCollector()
                 local rainAfter = tonumber(candyCaneData.rainCollected)
                 local balanceAfter = tonumber(candyCaneData.candyCanes)
 
-                -- Do not send a duplicate/early Collect remote. The official
-                -- controller performs its own proximity check and calls
-                -- Collect(RainId, Index) during the last quarter of the fall.
+                
+                
+                
                 local function hasServerPickupIncrease()
                     local rainIncreased = rainBefore ~= nil
                         and rainAfter ~= nil and rainAfter > rainBefore
@@ -2545,8 +2545,8 @@ local function startCandyCaneCollector()
 end
 state.candyCaneStart = startCandyCaneCollector
 
--- Retry startup while Auto Walk is enabled. This also means a random spawn
--- detected by DescendantAdded is picked up without requiring another toggle.
+
+
 task.spawn(function()
     while state.alive and gui.Parent do
         if state.switches.autoCandyCaneChase then
@@ -2571,9 +2571,9 @@ local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character
     local visualsFolder = workspace:FindFirstChild("CandyCaneChaseVisuals")
     local targets = {}
 
-    -- When the controller's visual folder is unavailable, use the existing
-    -- timestamp/lifetime-filtered RainData fallback. Preserve any visual-seen
-    -- markers so a previously observed-and-removed cane is not resurrected.
+    
+    
+    
     if not visualsFolder then
         targets = getCandyCaneMovementTargets(
             canesContainer, chaseModel, character, humanoid, root
@@ -2604,8 +2604,8 @@ local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character
         return targets, "RainData timestamp/lifetime fallback | visual folder unavailable"
     end
 
-    -- First add every currently visible FloatingCollectable. The model's live
-    -- position overrides the scheduled X/Z point for the same drop.
+    
+    
     local liveTargets = getCandyCaneMovementTargets(
         canesContainer, chaseModel, character, humanoid, root
     )
@@ -2641,9 +2641,9 @@ local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character
 
             local marker = "__visualSeen:" .. tostring(bestIndex)
             if not candyCaneRuntime.teleportVisitedTargets[marker] then
-                -- If the prediction was already tried while the client model
-                -- was replicating, give the newly confirmed live model a fresh
-                -- attempt. Do not reset server-confirmed entries (value 99).
+                
+                
+                
                 local attempts = tonumber(
                     candyCaneRuntime.teleportVisitedTargets[target.key]
                 ) or 0
@@ -2659,10 +2659,10 @@ local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character
         targets[#targets + 1] = target
     end
 
-    -- RainData is a short-window predictor while visuals are available. It
-    -- covers the timestamp/fall interval plus a replication grace period;
-    -- after a matching live model has been seen, its later disappearance
-    -- suppresses this prediction for the rest of the rain.
+    
+    
+    
+    
     local serverNow = workspace:GetServerTimeNow()
     local fallTime = math.max(tonumber(candyCaneData.rainDataFall) or 1.4, 0.1)
     local lifetime = math.max(tonumber(candyCaneData.rainDataLifetime) or 45, 1)
@@ -2686,8 +2686,8 @@ local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character
                 and serverNow <= dropAt + fallTime + replicationGrace
                 and (Vector3.new(x, root.Position.Y, z) - root.Position).Magnitude <= 1200 then
 
-                -- Do not add a predicted duplicate when an unlabelled live
-                -- model is already sitting at nearly the same X/Z position.
+                
+                
                 local nearbyLive = false
                 for _, liveTarget in ipairs(liveTargets) do
                     local dx = liveTarget.position.X - x
@@ -2743,9 +2743,9 @@ local function getCandyCaneTeleportTargets(canesContainer, chaseModel, character
     return targets, "Live visuals priority + timestamp-aware RainData predictions"
 end
 
--- A live pickup can be consumed/removed before the DataStream progress
--- counter reaches this client. Treat a vanished FloatingCollectable as a
--- cleared target so Auto TP advances instead of retrying an obsolete position.
+
+
+
 local function isCandyCaneTeleportTargetStillAvailable(target)
     if not target or target.predicted then return true end
 
@@ -2776,7 +2776,7 @@ local function isCandyCaneTeleportTargetStillAvailable(target)
         return false
     end)
 
-    -- A transient read error should not cause a valid target to be discarded.
+    
     if not ok then return true end
     return available == true
 end
@@ -2888,16 +2888,16 @@ local function startCandyCaneTeleportCollector()
                     .. " | teleporting directly to candidate; checking server progress."
                 updateCandyCaneTeleportStatus()
 
-                -- The Kitsune exchange uses the persistent CandyCanes balance.
-                -- RainCollected is a separate rain-progress field, so snapshot both.
+                
+                
                 local beforeCandyCanes = tonumber(candyCaneData.candyCanes)
                 local beforeRainCollected = tonumber(candyCaneData.rainCollected)
                 candyCaneRuntime.movementGeneration += 1
                 local movementGeneration = candyCaneRuntime.movementGeneration
 
-                -- Teleport directly to the pickup. If the game's teleport
-                -- module rejects arbitrary coordinates, try direct PivotTo.
-                -- Do not silently walk/pathfind to a cane in Auto TP mode.
+                
+                
+                
                 local moveCallOK, moved, movementReason = pcall(function()
                     local gameTeleported, gameReason = tryCandyCaneGameTeleport(
                         root, nextTarget.position, movementGeneration
@@ -2952,9 +2952,9 @@ local function startCandyCaneTeleportCollector()
                         end
                     end
 
-                    -- Auto TP never falls back to walking. If both direct
-                    -- teleport methods fail, report the route error and retry
-                    -- the candidate according to the normal target retry policy.
+                    
+                    
+                    
                 end
 
                 if not targetRemoved
@@ -2962,9 +2962,9 @@ local function startCandyCaneTeleportCollector()
                     targetRemoved = true
                 end
 
-                -- A controller can remove the local visual just before the
-                -- profile DataStream packet arrives. Give the two counters a
-                -- short final sync window before classifying it as unconfirmed.
+                
+                
+                
                 if targetRemoved then
                     local lateSyncDeadline = os.clock() + 1.5
                     while os.clock() < lateSyncDeadline do
@@ -2999,9 +2999,9 @@ local function startCandyCaneTeleportCollector()
                         .. ", but Kitsune Candy Canes balance did not change yet ("
                         .. tostring(beforeCandyCanes) .. " -> " .. tostring(afterCandyCanes) .. ")."
                 elseif targetRemoved then
-                    -- A vanished visual is no longer a usable target, but it is
-                    -- not counted as a Kitsune currency pickup without DataStream
-                    -- confirmation from CandyCanes (or RainCollected).
+                    
+                    
+                    
                     candyCaneRuntime.teleportUnconfirmed += 1
                     candyCaneRuntime.teleportVisitedTargets[nextTarget.key] = 99
                     candyCaneRuntime.teleportDiagnostic =
@@ -3050,8 +3050,8 @@ end
 
 state.candyCaneTeleportStart = startCandyCaneTeleportCollector
 
--- Retry startup while Auto TP is enabled, including when the toggle is enabled
--- before the DataStream rain state becomes available.
+
+
 task.spawn(function()
     while state.alive and gui.Parent do
         if state.switches.autoCandyCaneTeleport then
@@ -3222,8 +3222,8 @@ if candyCaneEffect and candyCaneEffect:IsA("RemoteEvent") then
                 pcall(state.candyCaneTeleportStart)
             end
         elseif effectName == "Rewarded" then
-            -- The capture shows Rewarded is emitted after Claim succeeds;
-            -- it is not evidence that the rain itself has ended.
+            
+            
             candyCaneRuntime.claimStatus = "Reward notification received"
         end
         updateCandyCaneMonitorStatus()
@@ -3233,9 +3233,9 @@ else
     candyCaneData.lastEffect = "Effect RemoteEvent not found"
 end
 
--- The real controller reads Phase and RainData from this event folder.
--- Effect("RainStarted") remains the primary signal; this attribute watcher is
--- a fallback for missed/late effects and also supplies exact drop coordinates.
+
+
+
 local function syncCandyCaneEventState()
     local eventFolder = findCandyCaneRainDataObject()
     if not eventFolder then return end
@@ -3332,11 +3332,11 @@ task.spawn(function()
     end
 end)
 
--- DataStream's Reformat15 profile payload can arrive as an array of
--- {path, value} updates OR as nested/keyed tables. Read both shapes.
+
+
 local function candyCaneFieldFromKey(key)
-    -- The captured Reformat15 payload uses these exact profile paths.
-    -- Match the full event prefix; do not depend on a parent table name.
+    
+    
     local rawKey = tostring(key or "")
     local normalized = string.lower(rawKey)
         :gsub("\\", "/")
@@ -3362,7 +3362,7 @@ local function candyCaneFieldFromKey(key)
     elseif fieldName == "rewardsclaimed" then
         return "RewardsClaimed"
     end
-    -- RainId is not in the captured profile updates; RainStarted owns it.
+    
     return nil
 end
 
@@ -3439,8 +3439,8 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
             if type(node) ~= "table" or depth > 10 or visitedNodes >= 2500 then return end
             visitedNodes += 1
 
-            -- Reformat15 records are commonly positional {fullProfilePath, value}.
-            -- Also accept named Key/Path + Value records and direct path-keyed maps.
+            
+            
             local pairKey = rawget(node, 1)
                 or rawget(node, "Key") or rawget(node, "key")
                 or rawget(node, "Path") or rawget(node, "path")
@@ -3474,9 +3474,9 @@ if candyCaneDataStream and candyCaneDataStream:IsA("RemoteEvent") then
             local liveRainId = tostring(candyCaneData.rainId or "Unknown")
             local liveCanes = tonumber(candyCaneData.candyCanes)
 
-            -- Recover the current rain when this script is loaded after the
-            -- RainStarted effect/notification has already fired. The captured
-            -- DataStream snapshot contains RainId and CandyCanes together.
+            
+            
+            
             if liveRainId ~= "" and liveRainId ~= "Unknown"
                 and liveCanes ~= nil and liveCanes > 0 then
                 if candyCaneRuntime.collectionRainId ~= liveRainId then
@@ -3574,10 +3574,10 @@ if candyCaneNotification and candyCaneNotification:IsA("RemoteEvent") then
     end)
 end
 
--- -- Character walking prefers the nearest live FloatingCollectable. Numbered,
--- timestamp-valid RainData drops are fallback targets, chosen by distance.
--- After reaching an indexed drop, Auto Walk may send the observed
--- Collect(rainId, dropIndex) request and still requires server counter proof.
+
+
+
+
 
 updateCandyCaneMonitorStatus()
 updateCandyCaneChaseStatus("OFF")
@@ -3635,8 +3635,8 @@ local function getWonderWaterTextObjects()
         end
     end
 
-    -- PlayerGui covers ScreenGui counters. The Interaction subtree also covers
-    -- BillboardGui/SurfaceGui counters attached to the Christmas event world model.
+    
+    
     addTextObjects(playerGui)
     local interaction = workspace:FindFirstChild("Interaction")
     if interaction then
@@ -3650,9 +3650,9 @@ readWonderWaterProgress = function()
     local groups = {}
     local groupOrder = {}
 
-    -- Progress title and fraction are sometimes separate labels. Group text by
-    -- the nearest ScreenGui, BillboardGui, or SurfaceGui instead of requiring
-    -- both strings to be siblings.
+    
+    
+    
     for _, object in ipairs(objects) do
         if object and object.Parent then
             local root = object
@@ -3688,8 +3688,8 @@ readWonderWaterProgress = function()
         end
     end
 
-    -- Fallback: check the title label and nearby ancestor text in case the
-    -- counter is not nested under a standard Roblox GUI container.
+    
+    
     for _, object in ipairs(objects) do
         if object and object.Parent
             and tostring(object.Text or ""):lower():find("christmas plants", 1, true) then
@@ -3716,8 +3716,8 @@ readWonderWaterProgress = function()
     return nil
 end
 
--- Local-only test harness for the separate Wonder Water progress flow.
--- It deliberately never looks up or invokes a RemoteEvent.
+
+
 local WONDER_WATER_TEST_COOLDOWN = 1
 local wonderWaterTestLastAttempt = 0
 local wonderWaterTestLastProgressKey = nil
@@ -3786,11 +3786,11 @@ local function readVisibleWonderWaterCount()
 end
 
 local function readWonderWaterInventory()
-    -- READ-ONLY inventory inspection for Wonder Water.
-    -- Harvested fruits are held in the player's Backpack/Character, not
-    -- represented by the planted Models_Physical farm scan used by Tinsel.
-    -- This function only reads direct inventory children and their attributes;
-    -- it never collects, equips, submits, or invokes a game remote.
+    
+    
+    
+    
+    
     local backpack = player:FindFirstChildOfClass("Backpack")
     local character = player.Character
     local totalItems, candidateItems = 0, 0
@@ -3816,8 +3816,8 @@ local function readWonderWaterInventory()
                 searchable ..= " " .. entry:lower()
             end
 
-            -- Include a small sample of child Value objects; some inventory
-            -- representations expose mutation/variant metadata this way.
+            
+            
             local valueSamples = 0
             for _, child in ipairs(item:GetChildren()) do
                 if child:IsA("StringValue") or child:IsA("BoolValue")
@@ -3914,9 +3914,9 @@ local function updateWonderWaterMonitor(now)
     )
 end
 
--- Elfred submission worker. Uses only the confirmed ChristmasTree_SubmitAll
--- RemoteEvent, sends no arguments, and spaces requests by 5 seconds.
--- Each attempt is recorded and the visible progress is sampled for the report.
+
+
+
 task.spawn(function()
     while state.alive and gui.Parent do
         if state.switches.elfredAutoSubmit then
@@ -3962,8 +3962,8 @@ task.spawn(function()
     end
 end)
 
--- Run the read-only monitor independently so a slow collector/shop loop cannot
--- leave the status label stuck at its initial OFF text after the toggle is enabled.
+
+
 task.spawn(function()
     while state.alive and wonderWaterMonitorStatus and wonderWaterMonitorStatus.Parent do
         local ok, err = pcall(updateWonderWaterMonitor, os.clock())
@@ -3975,8 +3975,8 @@ task.spawn(function()
     end
 end)
 
--- Independent local test worker: 1-second minimum interval, progress-change
--- deduplication, and explicit simulation-only status. No live event is called.
+
+
 task.spawn(function()
     while state.alive and wonderWaterTestStatus and wonderWaterTestStatus.Parent do
         local ok, err = pcall(updateWonderWaterTest, os.clock())
@@ -4005,7 +4005,7 @@ section("UTILITY")
 addToggle("jump", "Auto Jump", "Jump every 5 minutes")
 addToggle("antiAFK", "Anti-AFK", "Opt-in idle input protection")
 
--- UNIVERSAL WEEKLY EVENT TRACKER (read-only)
+
 setPage("Event Tracker")
 section("EVENT SCANNER")
 hint("EVENT SCANNER | Finds named event interfaces and their mission text. Open an event panel, then scan again to compare visibility and progress.", 42)
@@ -4070,12 +4070,12 @@ local function eventIsEventRoot(object, playerGui)
     if eventHasWord(name, excludedRootWords) then return false end
     if name == "events" or name == "event" or name == "eventsfolder" then return false end
 
-    -- Accept named event interfaces anywhere below PlayerGui, including
-    -- interfaces nested under PlayerGui.Events.<EventFolder>.
+    
+    
     if eventHasWord(name, eventNameWords) then return true end
 
-    -- Also accept interface-like GUI roots nested inside an Events container
-    -- when their own name is generic (for example AdventCalendar_UI).
+    
+    
     local underEvents = false
     local ancestor = object.Parent
     while ancestor and ancestor ~= playerGui do
@@ -4118,7 +4118,7 @@ local function eventProgress(value)
     if not current or not total then return nil end
     local a = tonumber((current:gsub(",", "")))
     local b = tonumber((total:gsub(",", "")))
-    -- 0/0 is an empty counter, not evidence of a completed objective.
+    
     if a and b and b > 0 then return a, b end
     return nil
 end
@@ -4127,7 +4127,7 @@ local function eventIsMission(value)
     local current, total = eventProgress(value)
     local hasAction = eventHasWord(low, missionActionWords)
     local hasLabel = eventHasWord(low, missionLabelWords)
-    -- Exclude promotional copy, reward prompts, and generic button labels.
+    
     for _, prefix in ipairs({
         "plant this ", "use this ", "these seeds ", "a legendary ", "a pack of ",
         "contains a ", "scans and collects ", "occasionally ", "your bees ",
@@ -4140,10 +4140,10 @@ local function eventIsMission(value)
         (low:find("seed pack", 1, true) or low:find("egg pack", 1, true) or low:find("reward", 1, true)) then
         return false
     end
-    -- XP counters are useful season-pass progress; arbitrary boss HP/empty counters are not.
+    
     if low:find("xp", 1, true) and current and total then return true end
     if current and total then return hasAction or hasLabel end
-    -- Require an objective-like imperative, not product descriptions such as "Plant this seed".
+    
     local startsWithAction = false
     for _, verb in ipairs(missionActionWords) do
         if low:match("^%s*" .. verb .. "%f[%A]") then startsWithAction = true break end
@@ -4172,8 +4172,8 @@ local function scanWeeklyEvents()
     local groups, roots = {}, {}
     for _, object in ipairs(playerGui:GetDescendants()) do
         if eventIsEventRoot(object, playerGui) then
-            -- Keep the highest matching GUI interface in each branch so a
-            -- calendar's child frames do not appear as separate events.
+            
+            
             local hasMatchingAncestor = false
             local ancestor = object.Parent
             while ancestor and ancestor ~= playerGui do
@@ -4256,8 +4256,8 @@ local function scanWeeklyEvents()
         table.insert(lines, "")
     end
 
-    -- General quest evidence is kept separate from event-root missions.
-    -- Only inspect text under quest/task/bonus/season-pass UI branches.
+    
+    
     local questEvidence, questSeen = {}, {}
     for _, object in ipairs(playerGui:GetDescendants()) do
         if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
@@ -4341,8 +4341,8 @@ local function scanWeeklyEvents()
     table.insert(lines, "Visible is a candidate only; hidden UI may be leftover. Scanner remains read-only.")
     table.insert(lines, "========== SCAN COMPLETE ==========")
     local fullReport = table.concat(lines, "\n")
-    -- Roblox TextBoxes reject very large Text values (the UI limit is 200,000 chars).
-    -- Keep the scanner useful on event-heavy updates without crashing the scan.
+    
+    
     local reportLimit = 180000
     if #fullReport > reportLimit then
         eventScanLastReport = fullReport:sub(1, reportLimit)
@@ -4466,7 +4466,7 @@ hint("Read-only: captures visible UI text and Backpack/Equipped tool names. Take
 hint("Safety: all toggles OFF at startup. Paid restart is not enabled in this event edition.", 43)
 
 
--- MANUAL SCRIPT CAPTURE LIBRARY: stores text only; never executes imported code.
+
 setPage("Script Library")
 section("SCRIPT LIBRARY")
 hint("Paste Cobalt / RemoteSpy output. Captures are saved as text only; this page never executes them.", 40)
@@ -4671,8 +4671,8 @@ end
 env.GAG_Christmas_Close = cleanup
 connect(close.MouseButton1Click, cleanup)
 
--- Cache PlayerGui text objects so the one-second status loop and repeated
--- collector safety checks do not each enumerate the entire UI tree.
+
+
 local playerGuiTextCache = {}
 local playerGuiTextCacheAt = 0
 local PLAYER_GUI_TEXT_CACHE_TTL = 2
@@ -4711,8 +4711,8 @@ local function isVisibleInPlayerGui(object)
 end
 
 local function getInventory()
-    -- Prefer the visible "Fruit Items" counter shown in the backpack UI.
-    -- Hidden/stale inventory panels and the hub's own status text must not win.
+    
+    
     local preferredCount, preferredCapacity = nil, nil
     local fallbackCount, fallbackCapacity = nil, nil
 
@@ -4749,7 +4749,7 @@ local function getOwnPlants()
     local farms = workspace:FindFirstChild("Farm")
     if not farms then return nil end
 
-    -- Prefer the game's owner metadata when it is available.
+    
     for _, farm in ipairs(farms:GetChildren()) do
         local important = farm:FindFirstChild("Important")
         local data = important and important:FindFirstChild("Data")
@@ -4760,9 +4760,9 @@ local function getOwnPlants()
         end
     end
 
-    -- The user's Cobalt capture confirms their live plot is exposed at
-    -- workspace.Farm.Farm.Important.Plants_Physical. Use this exact path
-    -- when owner metadata is absent or structured differently.
+    
+    
+    
     local capturedFarm = farms:FindFirstChild("Farm")
     local important = capturedFarm and capturedFarm:FindFirstChild("Important")
     local plants = important and important:FindFirstChild("Plants_Physical")
@@ -4772,9 +4772,9 @@ local function getOwnPlants()
 end
 
 local function canCollect()
-    -- Use the visible inventory counter as the collection safety source.
-    -- Backpack-full toasts can remain on screen after selling and must not
-    -- permanently pause collection based on stale notification text.
+    
+    
+    
 
     if state.switches.smart then
         if not state.inventoryKnown then
@@ -4805,8 +4805,8 @@ local function canCollect()
     return true
 end
 
--- Plot scanner: discovers plants on the local player's own plot.
--- Scanning and selection are read-only; collection only starts when its toggle is ON.
+
+
 setPage("Tools")
 section("PLANT SCANNER | YOUR TOOLS")
 local selectedPlants = {}
@@ -4917,9 +4917,9 @@ connect(plantClearButton.MouseButton1Click, function()
 end)
 
 
--- RECLAIMER: manual, selected-crop workflow.
--- The confirmed client request is ReclaimerService_RE:FireServer("TryReclaim", cropInstance).
--- Keep this separate from fruit collection. The server remains responsible for eligibility.
+
+
+
 local reclaimerSelected = {}
 local reclaimerCandidates = {}
 local reclaimerBusy = false
@@ -5171,9 +5171,9 @@ local function collectAllRipe(now, selectedOnly)
             local sent = 0
             local firstFruitShape = nil
 
-            -- Continuous harvesting mode: on every scan, send each plant that
-            -- currently has at least one ripe fruit. Keep scanning until none
-            -- remain, the toggle is disabled, or backpack safety pauses collection.
+            
+            
+            
             for plantIndex, plant in ipairs(plants:GetChildren()) do
                 local modeEnabled = selectedOnly and state.switches.selectedPlants
                     or (not selectedOnly and state.switches.allRipe)
@@ -5184,8 +5184,8 @@ local function collectAllRipe(now, selectedOnly)
                     if fruits then
                         fruitsFolderCount += 1
                         local plantHasRipeFruit = false
-                        -- Refresh server time for each plant so fruit that ripens
-                        -- during a large farm batch is eligible on the next check.
+                        
+                        
                         local serverTime = workspace:GetServerTimeNow()
                         for _, fruit in ipairs(fruits:GetChildren()) do
                             if not firstFruitShape then
@@ -5243,8 +5243,8 @@ local function collectAllRipe(now, selectedOnly)
 
                             task.wait(ALL_RIPE_REQUEST_GAP)
 
-                            -- The main loop remains responsive while this worker runs,
-                            -- so inventory count and full-backpack warnings stay current.
+                            
+                            
                             if not canCollect() then
                                 setCollectionDiagnostics("PAUSED after " .. sent .. " plant request(s): "
                                     .. (state.pauseReason ~= "" and state.pauseReason or "safety check"))
@@ -5282,8 +5282,8 @@ local function collectAllRipe(now, selectedOnly)
     end)
 end
 
--- Read current/required gift points from the live Tinsel/Christmas event UI.
--- Never guess a stage or collect against an unknown requirement.
+
+
 local christmasGiftProgressCache = nil
 local christmasGiftProgressCacheAt = 0
 local CHRISTMAS_GIFT_PROGRESS_CACHE_TTL = 10
@@ -5294,10 +5294,10 @@ local function getChristmasGiftProgress()
         return christmasGiftProgressCache
     end
     local best = nil
-    -- Prefer the player's replicated event UI. Walking every descendant in
-    -- Workspace repeatedly is expensive and can stall the client on large farms.
-    -- If the progress bar is not exposed in PlayerGui, return nil and let the
-    -- collector continue in its safe fallback mode rather than scan the whole map.
+    
+    
+    
+    
     for _, root in ipairs({playerGui}) do
         for _, object in ipairs(root:GetDescendants()) do
             if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
@@ -5355,16 +5355,16 @@ local function christmasGiftNeedsPlants()
     if not state.switches.christmasPlantCollect then return false, nil end
     local progress = getChristmasGiftProgress()
     if not progress then
-        return true, nil -- fail safe: don't sell plants while collection is enabled but progress is unreadable
+        return true, nil 
     end
     return progress.current < progress.required, progress
 end
 
--- Latch the finished state when the event reports completion. The event UI can
--- remain mounted after the NPC/gift task is gone, so UI presence alone is not enough.
+
+
 local function isTinselEventFinished()
-    -- A new live gift target proves Tinsel is still active. Clear any stale
-    -- completion latch left behind by the previous gift's "Complete!" notice.
+    
+    
     local liveProgress = getChristmasGiftProgress()
     if state.christmasEventFinished then
         if liveProgress and liveProgress.current < liveProgress.required then
@@ -5375,8 +5375,8 @@ local function isTinselEventFinished()
         end
     end
 
-    -- Only terminal event-wide messages count here. A completed individual
-    -- gift is handled by the live current/required progress gate instead.
+    
+    
     local completionPhrases = {
         "all gifts delivered",
         "all gifts have been delivered",
@@ -5414,8 +5414,8 @@ local function isTinselEventFinished()
     return false, nil
 end
 
--- Detect the in-world "Complete!" banner shown over the Christmas event area.
--- It may be a BillboardGui/SurfaceGui in Workspace rather than PlayerGui.
+
+
 local function hasTinselGiftCompleteBanner()
     for _, object in ipairs(workspace:GetDescendants()) do
         if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
@@ -5434,9 +5434,9 @@ local function hasTinselGiftCompleteBanner()
     return false, nil, nil
 end
 
--- A completed gift pauses collection until the next random gift appears.
--- The event's gift cycle is approximately 10 minutes; a changed progress value
--- can release the pause sooner, otherwise use the 10-minute cycle as fallback.
+
+
+
 local function isTinselGiftCyclePaused(now, progress)
     local bannerFound, bannerText = hasTinselGiftCompleteBanner()
     if not bannerFound then
@@ -5483,7 +5483,7 @@ local function isTinselGiftCyclePaused(now, progress)
         math.floor(remaining / 60), remaining % 60)
 end
 
--- Detect the actual Tinsel the Elf NPC shown in the live event, plus its event UI.
+
 local function isTinselEventAvailable()
     local interaction = workspace:FindFirstChild("Interaction")
     local eventModel = interaction and interaction:FindFirstChild("Christmas2026EventModel")
@@ -5495,7 +5495,7 @@ local function isTinselEventAvailable()
         if santa then return true, "Christmas event NPC detected" end
     end
 
-    -- Some servers parent the NPC outside the named event model.
+    
     for _, object in ipairs(workspace:GetDescendants()) do
         if object:IsA("Model") then
             local name = string.lower(object.Name)
@@ -5505,14 +5505,14 @@ local function isTinselEventAvailable()
         end
     end
 
-    -- Do not treat a leftover event UI as proof that Tinsel is still active.
-    -- The actual NPC must exist; stale UI can remain after the event is finished.
+    
+    
     return false, "Tinsel NPC not present; collector stopped"
 end
 
--- Tinsel accepts festive plants and plants carrying Christmas mutations.
--- Keep this list explicit and inspect live Variant/Mutation values rather than
--- assuming every ripe fruit in the garden is eligible.
+
+
+
 local TINSEL_FESTIVE_PLANT_NAMES = {
     ["holly blossom"] = true,
     ["peppermint delight"] = true,
@@ -5546,7 +5546,7 @@ local function tinselStringLooksEligible(value)
     if type(value) ~= "string" then return false end
     local normalized = tinselNormalize(value)
     if TINSEL_CHRISTMAS_MUTATIONS[normalized] then return true end
-    -- Some game builds serialize multiple mutations in one comma/space-separated string.
+    
     for token in string.lower(value):gmatch("[%a%d']+") do
         if TINSEL_CHRISTMAS_MUTATIONS[tinselNormalize(token)] then return true end
     end
@@ -5568,8 +5568,8 @@ local function tinselHasChristmasMutation(instance)
     if ok and type(attributes) == "table" then
         for attributeName, attributeValue in pairs(attributes) do
             local key = tinselNormalize(attributeName)
-            -- Inspect values regardless of the attribute's label: some versions
-            -- store the mutation under a generic Variant/Value field.
+            
+            
             if tinselStringLooksEligible(attributeValue) then return true end
             if attributeValue == true then
                 for mutationName in pairs(TINSEL_CHRISTMAS_MUTATIONS) do
@@ -5676,13 +5676,13 @@ local function tinselDescribeMetadata(instance)
 end
 
 local function collectChristmasPlants(now)
-    -- A full farm scan once per second can hitch the client. Four-second
-    -- cadence is sufficient for ripe crops and leaves the rest of the game responsive.
+    
+    
     if now - state.lastChristmasPlantCollect < 4 then return end
 
-    -- Keep harvesting ripe crops after SubmitAll, even if the current Tinsel
-    -- gift bar reads Complete. Stop only for inventory capacity / safety checks;
-    -- a completed gift must not strand ripe crops in the garden.
+    
+    
+    
     local progress = getChristmasGiftProgress()
     if not canCollect() then return end
 
@@ -5698,8 +5698,8 @@ local function collectChristmasPlants(now)
         return
     end
 
-    -- Use the same plant-level ripe-fruit detection as the main All-Ripe collector.
-    -- The prompt-only scan missed plants whose CollectPrompt was absent/disabled.
+    
+    
     local serverTime = workspace:GetServerTimeNow()
     local candidates, seen = {}, {}
     local plantCount, fruitCount, ripeCount = 0, 0, 0
@@ -5732,9 +5732,9 @@ local function collectChristmasPlants(now)
         end
     end
 
-    -- Only perform the expensive descendant/prompt fallback when the normal
-    -- Fruits-folder scan found nothing. This avoids traversing the same farm twice
-    -- on every collection cycle.
+    
+    
+    
     local promptScanCount, promptCandidateCount = 0, 0
     if #candidates == 0 then
         for _, object in ipairs(plants:GetDescendants()) do
@@ -5796,9 +5796,9 @@ local function collectChristmasPlants(now)
         .. (failed > 0 and (" | failed " .. failed) or "") .. ".")
 end
 
--- Elfred-only collector: restricts requests to known Christmas crop plant models
--- on the local player's own farm. The Cobalt capture shows up to 30 crop
--- instances inside one array argument: FireServer({plant1, ..., plant30}).
+
+
+
 local ELFRED_CHRISTMAS_CROP_NAMES = {
     ["Festive Carrot"] = true,
     ["Festive Festive Carrot"] = true,
@@ -5825,8 +5825,8 @@ local function isElfredChristmasCrop(plant)
     local name = tostring(plant.Name or "")
     if ELFRED_CHRISTMAS_CROP_NAMES[name] then return true end
 
-    -- Some live instances omit or duplicate the event prefix. Normalize all
-    -- leading "Festive " prefixes, then compare only against known event crops.
+    
+    
     local normalized = name
     while normalized:sub(1, 8) == "Festive " do
         normalized = normalized:sub(9)
@@ -5851,9 +5851,9 @@ local function isElfredChristmasCrop(plant)
     return aliases[normalized] == true
 end
 
--- Track each fruit's growth cycle, but use only a short retry guard. A request
--- that did not remove the crop should be retried quickly instead of waiting
--- several seconds while the same ripe crop remains available.
+
+
+
 local elfredFruitAttempts = setmetatable({}, {__mode = "k"})
 local elfredFallbackAttempts = setmetatable({}, {__mode = "k"})
 local elfredPromptAttempts = setmetatable({}, {__mode = "k"})
@@ -5864,8 +5864,8 @@ local ELFRED_PROMPT_RETRY_SECONDS = 0.75
 local ELFRED_MAX_BATCH_SIZE = 30
 local ELFRED_REQUEST_GAP = 0.08
 
--- Elfred collection does not move the character. When Candy Cane Chase owns
--- movement, Elfred remains active but yields some scan/batch pressure to it.
+
+
 local function getElfredScanInterval()
     return (state.switches.autoCandyCaneChase or state.switches.autoCandyCaneTeleport)
         and 0.65 or ELFRED_SCAN_INTERVAL
@@ -5953,8 +5953,8 @@ local function collectElfredChristmasCrops(now)
         end
     end
 
-    -- Same readiness test as the general Auto Collect Ripe Fruit feature:
-    -- Fruits child Models with DoneGrowTime <= server time and positive Weight.
+    
+    
     if plants then
         for _, plant in ipairs(plants:GetChildren()) do
             if isElfredChristmasCrop(plant) then
@@ -5969,8 +5969,8 @@ local function collectElfredChristmasCrops(now)
         end
     end
 
-    -- The game's CollectController path: enabled, uncollected tagged prompts
-    -- on the player's farm identify the crop target used in Crops.Collect.
+    
+    
     if plants then
         local ok, taggedPrompts = pcall(function()
             return CollectionService:GetTagged("CollectPrompt")
@@ -5998,10 +5998,10 @@ local function collectElfredChristmasCrops(now)
         end
     end
 
-    -- Match the user's Cobalt capture directly:
-    -- getnilinstances() -> object.Name / DebugId lookup -> FireServer({object}).
-    -- The capture does NOT require a Fruits folder, Weight, DoneGrowTime, or
-    -- Variant child on this detached target, so do not gate nil targets on them.
+    
+    
+    
+    
     if type(getnilinstances) == "function" then
         local ok, objects = pcall(getnilinstances)
         if ok and type(objects) == "table" then
@@ -6055,7 +6055,7 @@ local function collectElfredChristmasCrops(now)
 
         if #batchTargets > 0 then
             local ok, err = pcall(function()
-                -- Match Cobalt's captured shape: one array containing up to 30 crop instances.
+                
                 collectRemote:FireServer(batchTargets)
             end)
             if ok then
@@ -6101,9 +6101,9 @@ local function collectElfredChristmasCrops(now)
     state.lastLog = state.elfredDiagnostic
 end
 
--- Run Elfred collection separately from the general automation loop. This
--- prevents unrelated loop errors or long All-Ripe batches from starving Elfred.
--- The protected call also turns collector exceptions into visible diagnostics.
+
+
+
 task.spawn(function()
     while state.alive and gui.Parent do
         if state.switches.elfredChristmasCollect then
@@ -6286,14 +6286,14 @@ local function shopItemAvailability(card)
     if inStock and inStock:IsA("GuiObject") then
         return inStock.Visible and not (noStock and noStock:IsA("GuiObject") and noStock.Visible)
     end
-    -- Some shop layouts omit the In_Stock badge; a positive stock count is
-    -- still usable as the availability signal in those layouts.
+    
+    
     return true
 end
 
 local function normalShopItemName(stockLabel)
-    -- Prefer the item card that owns Main_Frame; fall back to the nearest
-    -- ancestor containing the purchase controls.
+    
+    
     local mainFrame = stockLabel:FindFirstAncestor("Main_Frame")
     local card = mainFrame and mainFrame.Parent
     if not card then
@@ -6313,7 +6313,7 @@ local function normalShopItemName(stockLabel)
         return name, card
     end
 
-    -- If the card is generically named, use its visible title label.
+    
     if card then
         for _, child in ipairs(card:GetDescendants()) do
             if child:IsA("TextLabel") and child.Name ~= "Stock_Text"
@@ -6328,7 +6328,7 @@ local function normalShopItemName(stockLabel)
     return nil, card
 end
 
--- Normal shop roots. FindFirstChild(..., true) supports nested shop ScreenGuis.
+
 local normalShopCache = {}
 local lastNormalShopBuy = {}
 local lastNormalShopStock = {}
@@ -6403,8 +6403,8 @@ local function runShop(kind, now, forceAll)
 
         if newlyAvailable
             and now - (lastNormalShopBuy[key] or 0) >= NORMAL_SHOP_ITEM_COOLDOWN then
-            -- The captured purchase remotes accept one item per call, not a
-            -- quantity argument. Send one paced request per displayed unit.
+            
+            
             local requestCount = math.min(currentStock, NORMAL_SHOP_MAX_REQUESTS_PER_ITEM)
             local sentForItem = 0
             for _ = 1, requestCount do
@@ -6435,9 +6435,9 @@ local function runShop(kind, now, forceAll)
     end
 end
 
--- Stock-triggered Christmas purchases.
--- A new request is made only when the visible stock count changes, preventing
--- repeated duplicate requests against a stale UI value.
+
+
+
 local lastChristmasBuyStock = {}
 local lastChristmasBuyAttemptAt = {}
 local lastChristmasShopDiagnosticAt = {}
@@ -6491,9 +6491,9 @@ local function findChristmasShopCard(scrolling, item)
         return false
     end
 
-    -- Item cards are normally direct children, but title text and nested
-    -- card wrappers are also checked so a UI hierarchy change does not
-    -- silently disable an otherwise valid shop toggle.
+    
+    
+    
     for _, card in ipairs(scrolling:GetChildren()) do
         if card:IsA("GuiObject") then
             if matches(card.Name) then return card end
@@ -6602,8 +6602,8 @@ local function runChristmasShopItem(item, now)
     local previousStock = lastChristmasBuyStock[attemptKey]
     local lastAttempt = lastChristmasBuyAttemptAt[attemptKey] or 0
 
-    -- The shop restocks on a five-minute cycle. Do not fire duplicate requests
-    -- against an unchanged stock value, but allow a same-count restock after 305s.
+    
+    
     if previousStock == currentStock and now - lastAttempt < 305 then
         return
     end
@@ -6630,9 +6630,9 @@ local function runChristmasShopItem(item, now)
         return
     end
 
-    -- Cache only after the RemoteEvent call succeeds locally. The previous
-    -- code cached stock before checking the remote, so a missing remote could
-    -- permanently suppress retries until the displayed stock changed.
+    
+    
+    
     lastChristmasBuyStock[attemptKey] = currentStock
     lastChristmasBuyAttemptAt[attemptKey] = now
     log(shopItemName .. " request sent | " .. tostring(currentStock)
@@ -6667,7 +6667,7 @@ task.spawn(function()
             state.inventoryKnown = false
         end
 
-        -- Elfred collection runs in its own protected worker above.
+        
 
         if state.switches.allRipe then
             collectAllRipe(now, false)
@@ -6706,11 +6706,11 @@ task.spawn(function()
             collectChristmasPlants(now)
         end
 
-        -- Elfred collection/status is handled before the main All-Ripe pass.
+        
 
-        -- Wonder Water monitor runs independently of the main automation loop.
+        
 
-        -- Avoid duplicate fruit collection requests when both modes are enabled.
+        
         if state.switches.anubis then
             if not state.switches.allRipe then
                 collectAnubis(now)
@@ -6741,11 +6741,11 @@ task.spawn(function()
             end
         end
 
-        -- SubmitAll sends eligible inventory plants to Tinsel. Retry periodically:
-        -- an early request may arrive before eligible plants are ready, and a long
-        -- event-duration cooldown would prevent a later successful submission.
-        -- Do not wait for the progress bar to reach its target; it may stay at
-        -- 0/required until this request is accepted.
+        
+        
+        
+        
+        
         if state.switches.christmasGiftSubmit
             and now - state.lastChristmasGiftSubmit >= CHRISTMAS_GIFT_SUBMIT_COOLDOWN then
             local submitAll = findRemote("Events/Christmas2026Event/ChristmasGiftV2_SubmitAll")
@@ -6757,9 +6757,9 @@ task.spawn(function()
                     and (progress.current .. "/" .. progress.required)
                     or "progress UI unreadable"
                 if ok then
-                    -- The request is a batch submission. Measure the live bar
-                    -- before/after it; this reports observed points, not guessed
-                    -- per-seed values and not proof that each individual fruit scored.
+                    
+                    
+                    
                     if progress then
                         state.christmasPendingProgressSnapshot = {
                             current = progress.current,
