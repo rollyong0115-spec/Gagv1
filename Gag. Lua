@@ -1872,7 +1872,7 @@ end
 local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation, targetInstance, targetIsLive, targetExpiresAt)
     applyCandyCaneWalkSpeed(humanoid)
     local lastReason = "No route found"
-    local maxReplans = 4
+    local maxReplans = 2
 
     for planAttempt = 1, maxReplans do
         if not candyCaneMovementValid(humanoid, root, generation) then
@@ -1942,7 +1942,7 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
                     humanoid:MoveTo(destination)
                     local distance = (root.Position - destination).Magnitude
                     local moveSpeed = math.max(tonumber(humanoid.WalkSpeed) or 16, 8)
-                    local deadline = os.clock() + math.clamp(distance / moveSpeed * 2.5 + 3, 4, 12)
+                    local deadline = os.clock() + math.clamp(distance / moveSpeed * 2.5 + 2, 3, 8)
                     local lastProgressPosition = root.Position
                     local lastProgressAt = os.clock()
                     local jumpRecoveryTried = false
@@ -1973,7 +1973,7 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
                         if (root.Position - lastProgressPosition).Magnitude >= 0.8 then
                             lastProgressPosition = root.Position
                             lastProgressAt = now
-                        elseif now - lastProgressAt >= 2.0 then
+                        elseif now - lastProgressAt >= 1.2 then
                             if not jumpRecoveryTried then
                                 jumpRecoveryTried = true
                                 humanoid.Jump = true
@@ -2014,7 +2014,48 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
         end
     end
 
-    return false, lastReason .. " after " .. tostring(maxReplans) .. " path attempts"
+    -- Final recovery: use a short direct Humanoid walk when pathfinding
+    -- cannot produce a usable route. This keeps the character moving toward
+    -- open-space pickups without leaving it stuck on a failed path forever.
+    local directDeadline = os.clock() + 3.5
+    local lastDirectPosition = root.Position
+    local lastDirectProgressAt = os.clock()
+    local directJumpTried = false
+    humanoid:MoveTo(targetPosition)
+    while os.clock() < directDeadline do
+        if not candyCaneMovementValid(humanoid, root, generation) then
+            return false, "Direct recovery cancelled"
+        end
+        if targetExpiresAt and workspace:GetServerTimeNow() > targetExpiresAt then
+            return false, "RainData drop expired during direct recovery"
+        end
+        if targetIsLive and (not targetInstance or not targetInstance.Parent) then
+            return false, "Live pickup disappeared during direct recovery"
+        end
+        local remaining = (root.Position - targetPosition).Magnitude
+        if remaining <= 3.5 then
+            return true, "Direct walk recovery reached pickup"
+        end
+        local now = os.clock()
+        if (root.Position - lastDirectPosition).Magnitude >= 0.7 then
+            lastDirectPosition = root.Position
+            lastDirectProgressAt = now
+        elseif now - lastDirectProgressAt >= 1.2 then
+            if not directJumpTried then
+                directJumpTried = true
+                humanoid.Jump = true
+                humanoid:MoveTo(targetPosition)
+                lastDirectPosition = root.Position
+                lastDirectProgressAt = now
+            else
+                break
+            end
+        end
+        task.wait(0.1)
+    end
+
+    return false, lastReason .. " after " .. tostring(maxReplans)
+        .. " path attempts; direct recovery did not reach target"
 end
 
 -- Auto TP uses the game's teleport module first. If that module does not
@@ -2107,6 +2148,26 @@ local function tryCandyCanePivotTo(character, root, targetPosition, generation)
         .. string.format("%.1f studs away", (root.Position - targetPosition).Magnitude)
 end
 
+local function requestCandyCaneDropCollect(dropIndex)
+    local index = tonumber(dropIndex)
+    if not index or index < 1 or index % 1 ~= 0 then
+        return false, "No valid RainData drop index for Collect request."
+    end
+    -- The user's Cobalt capture showed Collect(rainId, dropIndex), e.g.
+    -- ("R116_1797715800", 54). Fire only after Auto Walk reaches the pickup.
+    local remote = findRemote("Events/Christmas2026Event/CandyCaneChase/Collect")
+    if not remote or not remote:IsA("RemoteEvent") then
+        return false, "Candy Cane Collect RemoteEvent not found at the expected event path."
+    end
+    local ok, err = pcall(function()
+        remote:FireServer(tostring(candyCaneData.rainId), index)
+    end)
+    if not ok then
+        return false, "Collect request failed locally: " .. tostring(err)
+    end
+    return true, "Collect request sent for drop #" .. tostring(index) .. "."
+end
+
 local function startCandyCaneCollector()
     if not state.alive or not state.switches.autoCandyCaneChase then return end
     if state.switches.autoCandyCaneTeleport then
@@ -2176,19 +2237,19 @@ local function startCandyCaneCollector()
             candyCaneRuntime.targetsTotal = #targets
 
             local nextTarget = nil
-            local nextDropIndex = math.huge
+            local nextPriority = math.huge
             local nextDistance = math.huge
             for _, target in ipairs(targets) do
                 local attempts = tonumber(candyCaneRuntime.visitedTargets[target.key]) or 0
                 if attempts < 2 and target.instance and target.instance.Parent then
                     local distance = (root.Position - target.position).Magnitude
-                    local dropIndex = tonumber(target.dropIndex) or math.huge
-                    -- Follow valid RainData entries in ascending array order
-                    -- (1..#Drops, which can vary by rain). Unmatched live
-                    -- visuals are used after numbered entries.
-                    if dropIndex < nextDropIndex
-                        or (dropIndex == nextDropIndex and distance < nextDistance) then
-                        nextDropIndex = dropIndex
+                    -- Chase real, replicated canes first. Among those, choose
+                    -- the nearest one. Use numbered RainData predictions only
+                    -- after no unvisited live visual remains.
+                    local priority = target.live == true and 1 or 2
+                    if priority < nextPriority
+                        or (priority == nextPriority and distance < nextDistance) then
+                        nextPriority = priority
                         nextDistance = distance
                         nextTarget = target
                     end
@@ -2212,6 +2273,29 @@ local function startCandyCaneCollector()
 
                 local rainAfter = tonumber(candyCaneData.rainCollected)
                 local balanceAfter = tonumber(candyCaneData.candyCanes)
+
+                -- Give the normal touch/controller pickup a brief chance first.
+                -- If no server progress appears, use the captured Collect schema
+                -- for this reached, RainData-indexed cane (once per visit).
+                if reached and nextTarget.dropIndex then
+                    task.wait(0.2)
+                    rainAfter = tonumber(candyCaneData.rainCollected)
+                    balanceAfter = tonumber(candyCaneData.candyCanes)
+                    local alreadyCollected =
+                        (rainBefore ~= nil and rainAfter ~= nil and rainAfter > rainBefore)
+                        or (balanceBefore ~= nil and balanceAfter ~= nil and balanceAfter > balanceBefore)
+                    if not alreadyCollected then
+                        local requested, requestMessage =
+                            requestCandyCaneDropCollect(nextTarget.dropIndex)
+                        if requested then
+                            candyCaneRuntime.diagnostic = requestMessage
+                        else
+                            candyCaneRuntime.diagnostic =
+                                "Reached target; touch pickup not confirmed. " .. tostring(requestMessage)
+                        end
+                    end
+                end
+
                 local function hasServerPickupIncrease()
                     local rainIncreased = rainBefore ~= nil
                         and rainAfter ~= nil and rainAfter > rainBefore
@@ -3317,10 +3401,10 @@ if candyCaneNotification and candyCaneNotification:IsA("RemoteEvent") then
     end)
 end
 
--- Character walking merges live FloatingCollectable visuals with still-valid,
--- timestamp-filtered RainData.Drops entries in ascending drop-index order.
--- Each visit is confirmed by a server-side RainCollected or CandyCanes increase.
--- The captured Collect remote is observed but never fired blindly.
+-- -- Character walking prefers the nearest live FloatingCollectable. Numbered,
+-- timestamp-valid RainData drops are fallback targets, chosen by distance.
+-- After reaching an indexed drop, Auto Walk may send the observed
+-- Collect(rainId, dropIndex) request and still requires server counter proof.
 
 updateCandyCaneMonitorStatus()
 updateCandyCaneChaseStatus("OFF")
