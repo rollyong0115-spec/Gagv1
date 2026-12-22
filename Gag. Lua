@@ -687,7 +687,7 @@ do
 -- The manual reward button remains separate from the walking worker.
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
-addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks to the nearest live cane first and recovers when a route stalls.")
+addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks numbered RainData drops in order and waits for the official pickup window.")
 addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live canes first and confirms pickups against the Kitsune Candy Canes balance.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
 local CANDY_CANE_WALK_SPEED = 70
@@ -2329,7 +2329,7 @@ local function startCandyCaneCollector()
                     return rainIncreased, balanceIncreased
                 end
 
-                if reached and (rainBefore ~= nil or balanceBefore ~= nil) then
+                if reached then
                     local serverNow = workspace:GetServerTimeNow()
                     local collectOpensAt = tonumber(nextTarget.collectOpensAt)
                     local expiresAt = tonumber(nextTarget.expiresAt)
