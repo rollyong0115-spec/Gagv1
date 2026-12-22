@@ -2273,6 +2273,7 @@ local function startCandyCaneCollector()
             local nextDistance = math.huge
             local urgentTarget = nil
             local urgentExpiry = math.huge
+            local urgentDistance = math.huge
             local upcomingOpenAt = math.huge
             local upcomingIndex = nil
             local serverNow = workspace:GetServerTimeNow()
@@ -2291,7 +2292,7 @@ local function startCandyCaneCollector()
                             upcomingOpenAt = collectOpensAt
                             upcomingIndex = dropIndex
                         end
-                    else
+                    elseif not expiresAt or serverNow < expiresAt then
                         local travelEstimate = distance / moveSpeed * 2.5 + 5
                         local timeRemaining = expiresAt
                             and (expiresAt - serverNow) or math.huge
@@ -2300,15 +2301,12 @@ local function startCandyCaneCollector()
 
                         if expiryIsUrgent then
                             if expiresAt < urgentExpiry
-                                or (expiresAt == urgentExpiry and distance < nextDistance) then
+                                or (expiresAt == urgentExpiry and distance < urgentDistance) then
                                 urgentExpiry = expiresAt
+                                urgentDistance = distance
                                 urgentTarget = target
-                                nextDistance = distance
                             end
                         elseif not urgentTarget and distance < nextDistance then
-                            nextDistance = distance
-                            nextTarget = target
-                        elseif not urgentTarget and nextTarget and distance < nextDistance then
                             nextDistance = distance
                             nextTarget = target
                         end
