@@ -688,15 +688,15 @@ do
 -- The manual reward button remains separate from the walking worker.
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
-addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks to the nearest collectible drop; prioritizes any drop close to expiring.")
+addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Continuously routes between available drops; uses 100 speed normally and 135 only near expiry.")
 addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live canes first and confirms pickups against the Kitsune Candy Canes balance.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
 -- Adaptive Auto Walk speeds. Normal keeps the proven baseline; urgent targets
 -- get a temporary boost, while the final approach slows down for pickup range.
-local CANDY_CANE_WALK_SPEED = 85
-local CANDY_CANE_URGENT_WALK_SPEED = 115
-local CANDY_CANE_APPROACH_WALK_SPEED = 55
-local CANDY_CANE_APPROACH_DISTANCE = 5
+local CANDY_CANE_WALK_SPEED = 100
+local CANDY_CANE_URGENT_WALK_SPEED = 135
+local CANDY_CANE_APPROACH_WALK_SPEED = 90
+local CANDY_CANE_APPROACH_DISTANCE = 3
 local CANDY_CANE_URGENT_BUFFER_SECONDS = 1.5
 -- Mirrored from the official CandyCaneChaseController proximity/timing checks.
 local CANDY_CANE_COLLECT_RADIUS = 6
@@ -2338,7 +2338,7 @@ local function startCandyCaneCollector()
     candyCaneRuntime.approachSpeedTransitions = 0
     candyCaneRuntime.currentTarget = "Watching for random cane spawns"
     candyCaneRuntime.diagnostic = speedApplied
-        and "Adaptive speed active | 85 normal / 115 urgent / 55 final approach; pre-positioning enabled."
+        and "Adaptive speed active | 100 normal / 135 urgent / 90 final approach; pre-positioning enabled."
         or "WalkSpeed unavailable | shortest-route collection at current speed."
     updateCandyCaneChaseStatus()
 
@@ -2568,8 +2568,8 @@ local function startCandyCaneCollector()
                     .. (rushForExpiry and " | URGENT" or "")
                 candyCaneRuntime.diagnostic = tostring(nextTarget.source)
                     .. (rushForExpiry
-                        and " | expiry-critical target; 115 WalkSpeed rush enabled."
-                        or " | normal route; 85 WalkSpeed.")
+                        and " | expiry-critical target; 135 WalkSpeed rush enabled."
+                        or " | normal route; 100 WalkSpeed.")
                     .. " | awaiting server collection confirmation."
                 updateCandyCaneChaseStatus()
 
