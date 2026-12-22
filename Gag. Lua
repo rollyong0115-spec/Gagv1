@@ -687,7 +687,7 @@ do
 -- The manual reward button remains separate from the walking worker.
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
-addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Pathfinds to live pickup points and replans when a route is blocked or stuck.")
+addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks to the nearest live cane first and recovers when a route stalls.")
 addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live canes first and confirms pickups against the Kitsune Candy Canes balance.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
 local CANDY_CANE_WALK_SPEED = 70
@@ -1867,8 +1867,8 @@ local function candyCaneMovementValid(humanoid, root, generation)
         and humanoid.Health > 0
 end
 
--- Recompute the path after a blocked waypoint or a period with no movement.
--- Never replace a failed path with a blind MoveTo through the obstruction.
+-- Recompute paths after blocked waypoints or stalled movement. If the path
+-- solver still fails, make one short direct-walk recovery attempt.
 local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation, targetInstance, targetIsLive, targetExpiresAt)
     applyCandyCaneWalkSpeed(humanoid)
     local lastReason = "No route found"
