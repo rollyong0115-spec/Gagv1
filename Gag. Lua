@@ -631,7 +631,8 @@ addToggle("jingleChristmasTrainset", "Christmas Trainset", "Jingle Bells Shop | 
 addToggle("jingleHollyEggnog", "Holly Eggnog", "Jingle Bells Shop | 200 Jingle Bells | stock-triggered", eventShopPanel)
 addToggle("jingleNeonReindeerStake", "Neon Reindeer Stake", "Jingle Bells Shop | 300 Jingle Bells | stock-triggered", eventShopPanel)
 addToggle("jinglePeppermint", "Peppermint Fence", "Jingle Bells Shop | 1,000 Jingle Bells | stock-triggered", eventShopPanel)
-addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
+addToggle("jingleChristmasSprinkler", "Christmas Sprinkler", "Jingle Bells Shop | 500 Jingle Bells | stock-triggered", eventShopPanel)
+addToggle("jingleIcefish", "Icefish", "Jingle Bells Shop | 3,000 Jingle Bells | stock-triggered", eventShopPanel)
 
 section("TINSEL THE ELF")
 addToggle("christmasPlantCollect", "Auto Collect Gift Plants", "Keeps collecting ripe crops after gift submission; pauses when your backpack is full.")
@@ -692,11 +693,11 @@ addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live c
 local CANDY_CANE_CLEANUP_SECONDS = 180
 -- Adaptive Auto Walk speeds. Normal keeps the proven baseline; urgent targets
 -- get a temporary boost, while the final approach slows down for pickup range.
-local CANDY_CANE_WALK_SPEED = 70
-local CANDY_CANE_URGENT_WALK_SPEED = 100
-local CANDY_CANE_APPROACH_WALK_SPEED = 36
-local CANDY_CANE_APPROACH_DISTANCE = 16
-local CANDY_CANE_URGENT_BUFFER_SECONDS = 5
+local CANDY_CANE_WALK_SPEED = 90
+local CANDY_CANE_URGENT_WALK_SPEED = 130
+local CANDY_CANE_APPROACH_WALK_SPEED = 52
+local CANDY_CANE_APPROACH_DISTANCE = 12
+local CANDY_CANE_URGENT_BUFFER_SECONDS = 9
 -- Mirrored from the official CandyCaneChaseController proximity/timing checks.
 local CANDY_CANE_COLLECT_RADIUS = 6
 local CANDY_CANE_COLLECT_VERTICAL_TOLERANCE = 8
@@ -2303,7 +2304,7 @@ local function startCandyCaneCollector()
     candyCaneRuntime.approachSpeedTransitions = 0
     candyCaneRuntime.currentTarget = "Watching for random cane spawns"
     candyCaneRuntime.diagnostic = speedApplied
-        and "Adaptive speed active | 70 normal / 100 urgent / 36 final approach."
+        and "Adaptive speed active | 90 normal / 130 urgent / 52 final approach."
         or "WalkSpeed unavailable | shortest-route collection at current speed."
     updateCandyCaneChaseStatus()
 
@@ -2361,7 +2362,8 @@ local function startCandyCaneCollector()
                         local timeRemaining = expiresAt
                             and (expiresAt - serverNow) or math.huge
                         local expiryIsUrgent = expiresAt
-                            and timeRemaining <= travelEstimate + 5
+                            and timeRemaining <= travelEstimate
+                                + CANDY_CANE_URGENT_BUFFER_SECONDS
 
                         if expiryIsUrgent then
                             if expiresAt < urgentExpiry
@@ -6437,78 +6439,206 @@ end
 -- A new request is made only when the visible stock count changes, preventing
 -- repeated duplicate requests against a stale UI value.
 local lastChristmasBuyStock = {}
+local lastChristmasBuyAttemptAt = {}
+local lastChristmasShopDiagnosticAt = {}
 local christmasShopItems = {
     {key = "christmasNutcracker", name = "Festive Nutcracker Grove", shopName = "Christmas Seeds Shop"},
     {key = "christmasNorthStar", name = "Festive North Star", shopName = "Christmas Seeds Shop"},
-    {key = "jingleSeedPack", name = "Festive Wrapped Seed Pack", shopName = "Jingle Bells Shop"},
-    {key = "jingleOrnament", name = "Ornament Sprinkler", shopName = "Jingle Bells Shop"},
-    {key = "jingleCrate", name = "Wrapped Crate", shopName = "Jingle Bells Shop"},
-    {key = "jingleFirework", name = "Christmas Firework", shopName = "Jingle Bells Shop"},
-    {key = "jingleGlacier", name = "Glacier Egg", shopName = "Jingle Bells Shop"},
+    {key = "jingleFirework", name = "Christmas Firework", shopName = "Jingle Bells Shop", price = 10},
+    {key = "jingleSeedPack", name = "Festive Wrapped Seed Pack", shopName = "Jingle Bells Shop", price = 35},
+    {key = "jingleOrnament", name = "Ornament Sprinkler", shopName = "Jingle Bells Shop", price = 45},
+    {key = "jingleGlacier", name = "Glacier Egg", shopName = "Jingle Bells Shop", price = 120},
+    {key = "jingleCrate", name = "Wrapped Crate", shopName = "Jingle Bells Shop", price = 80},
     {key = "jingleRainbowLights", name = "Rainbow Christmas Lights", shopName = "Jingle Bells Shop", price = 110},
     {key = "jingleOrnamentCrate", name = "Ornament Crate", shopName = "Jingle Bells Shop", price = 80},
     {key = "jingleChristmasTrainset", name = "Christmas Trainset", shopName = "Jingle Bells Shop", price = 220},
     {key = "jingleHollyEggnog", name = "Holly Eggnog", shopName = "Jingle Bells Shop", price = 200},
     {key = "jingleNeonReindeerStake", name = "Neon Reindeer Stake", shopName = "Jingle Bells Shop", price = 300},
     {key = "jinglePeppermint", name = "Peppermint Fence", aliases = {"PEPPERMINT"}, shopName = "Jingle Bells Shop", price = 1000},
-    {key = "jingleChristmasSprinkler", name = "Christmas Sprinkler", shopName = "Jingle Bells Shop"},
+    {key = "jingleChristmasSprinkler", name = "Christmas Sprinkler", shopName = "Jingle Bells Shop", price = 500},
+    {key = "jingleIcefish", name = "Icefish", shopName = "Jingle Bells Shop", price = 3000},
 }
 
-local function stockCount(stock)
-    if not stock or not stock:IsA("TextLabel") then return 0 end
-    local number = stock.Text:match("(%d+)")
-    return tonumber(number) or 0
+local function normalizeChristmasShopName(value)
+    return string.lower(tostring(value or "")):gsub("[^%w]", "")
+end
+
+local function findChristmasShopCard(scrolling, item)
+    if not scrolling then return nil end
+    local wantedNames = {item.name}
+    if type(item.aliases) == "table" then
+        for _, alias in ipairs(item.aliases) do
+            wantedNames[#wantedNames + 1] = tostring(alias)
+        end
+    end
+
+    local wanted = {}
+    for _, name in ipairs(wantedNames) do
+        local normalized = normalizeChristmasShopName(name)
+        if normalized ~= "" then wanted[#wanted + 1] = normalized end
+    end
+
+    local function matches(value)
+        local candidate = normalizeChristmasShopName(value)
+        if candidate == "" then return false end
+        for _, name in ipairs(wanted) do
+            if candidate == name
+                or (#name >= 5 and candidate:find(name, 1, true))
+                or (#candidate >= 5 and name:find(candidate, 1, true)) then
+                return true
+            end
+        end
+        return false
+    end
+
+    -- Item cards are normally direct children, but title text and nested
+    -- card wrappers are also checked so a UI hierarchy change does not
+    -- silently disable an otherwise valid shop toggle.
+    for _, card in ipairs(scrolling:GetChildren()) do
+        if card:IsA("GuiObject") then
+            if matches(card.Name) then return card end
+            for _, descendant in ipairs(card:GetDescendants()) do
+                if descendant:IsA("TextLabel")
+                    or descendant:IsA("TextButton")
+                    or descendant:IsA("TextBox") then
+                    if matches(descendant.Text) then
+                        return card
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function findChristmasShopDescendant(root, name)
+    if not root then return nil end
+    return root:FindFirstChild(name) or root:FindFirstChild(name, true)
+end
+
+local function readChristmasShopStock(stockText)
+    if not stockText then return nil end
+    local ok, value = pcall(function()
+        return stockText.Text
+    end)
+    if not ok or type(value) ~= "string" then return nil end
+    local number = value:match("(%d[%d,]*)")
+    return number and tonumber(number:gsub(",", "")) or nil
+end
+
+local function christmasShopDiagnostic(item, message, now)
+    local key = tostring(item.key) .. ":" .. tostring(message)
+    local last = lastChristmasShopDiagnosticAt[key] or 0
+    if now - last >= 8 then
+        lastChristmasShopDiagnosticAt[key] = now
+        log("Jingle Bells Shop | " .. tostring(item.name) .. " | " .. tostring(message))
+    end
+end
+
+local function findChristmasShopPurchaseRemote()
+    local direct = findRemote("BuyEventShopStock")
+    if direct and direct:IsA("RemoteEvent") then return direct end
+    local nested = events and events:FindFirstChild("BuyEventShopStock", true)
+    if nested and nested:IsA("RemoteEvent") then return nested end
+    return nil
 end
 
 local function runChristmasShopItem(item, now)
     if not state.switches[item.key] then return end
 
     local eventFolder = playerGui:FindFirstChild("Events")
-    local event2026 = eventFolder and eventFolder:FindFirstChild("Christmas2026Event")
-    local shop = event2026 and event2026:FindFirstChild("Christmas2026EventShop_UI")
-    if not shop or not shop.Enabled then return end
-
-    local frame = shop:FindFirstChild("Frame")
-    if not frame or not frame.Visible then return end
-    local scrolling = frame:FindFirstChild("ScrollingFrame")
-    local card = scrolling and scrolling:FindFirstChild(item.name)
-    if not card and scrolling and type(item.aliases) == "table" then
-        for _, alias in ipairs(item.aliases) do
-            card = scrolling:FindFirstChild(tostring(alias))
-            if card then break end
-        end
-    end
-    if not card then return end
-
-    -- Use the actual GUI card name for both the stock cache and purchase
-    -- request. This supports older internal IDs such as "PEPPERMINT" while
-    -- keeping the user-facing toggle named "Peppermint Fence".
-    local shopItemName = card.Name
-    local mainFrame = card:FindFirstChild("Main_Frame")
-    local stockText = mainFrame and mainFrame:FindFirstChild("Stock_Text")
-    local buyFrame = card:FindFirstChild("Frame")
-    local shecklesBuy = buyFrame and buyFrame:FindFirstChild("Sheckles_Buy")
-    local inStock = shecklesBuy and shecklesBuy:FindFirstChild("In_Stock")
-    local noStock = shecklesBuy and shecklesBuy:FindFirstChild("No_Stock")
-
-    local currentStock = stockCount(stockText)
-    if currentStock <= 0 or not inStock or not inStock.Visible then
-        if currentStock <= 0 then lastChristmasBuyStock[item.name] = nil end
+        or playerGui:FindFirstChild("Events", true)
+    local event2026 = eventFolder
+        and (eventFolder:FindFirstChild("Christmas2026Event")
+            or eventFolder:FindFirstChild("Christmas2026Event", true))
+    local shop = event2026
+        and (event2026:FindFirstChild("Christmas2026EventShop_UI")
+            or event2026:FindFirstChild("Christmas2026EventShop_UI", true))
+    if not shop then
+        christmasShopDiagnostic(item, "Shop UI not found; open the Christmas shop first.", now)
         return
     end
-    if noStock and noStock.Visible then return end
-    if lastChristmasBuyStock[shopItemName] == currentStock then return end
-
-    lastChristmasBuyStock[shopItemName] = currentStock
-    local ok = fireRemote("BuyEventShopStock", shopItemName, item.shopName)
-    if ok then
-        log(shopItemName .. " purchase request sent | stock displayed: " .. currentStock
-            .. (item.price and (" | listed price: " .. tostring(item.price) .. " Jingle Bells") or ""))
-    else
-        log(shopItemName .. " purchase request could not be sent.")
+    if shop:IsA("ScreenGui") and not shop.Enabled then
+        christmasShopDiagnostic(item, "Shop ScreenGui is disabled; open the Jingle Bells tab.", now)
+        return
     end
-end
 
+    local frame = findChristmasShopDescendant(shop, "Frame")
+    if not frame or (frame:IsA("GuiObject") and not frame.Visible) then
+        christmasShopDiagnostic(item, "Shop frame is hidden or missing.", now)
+        return
+    end
+    local scrolling = findChristmasShopDescendant(frame, "ScrollingFrame")
+    if not scrolling then
+        christmasShopDiagnostic(item, "Shop item ScrollingFrame not found.", now)
+        return
+    end
+
+    local card = findChristmasShopCard(scrolling, item)
+    if not card then
+        christmasShopDiagnostic(item, "Item card not found in the open shop UI.", now)
+        return
+    end
+
+    local mainFrame = findChristmasShopDescendant(card, "Main_Frame")
+    local stockText = mainFrame
+        and findChristmasShopDescendant(mainFrame, "Stock_Text")
+        or findChristmasShopDescendant(card, "Stock_Text")
+    local currentStock = readChristmasShopStock(stockText)
+    if currentStock == nil then
+        christmasShopDiagnostic(item, "Could not read Stock_Text; no purchase request sent.", now)
+        return
+    end
+
+    local noStock = findChristmasShopDescendant(card, "No_Stock")
+    if currentStock <= 0 or (noStock and noStock:IsA("GuiObject") and noStock.Visible) then
+        lastChristmasBuyStock[item.shopName .. ":" .. card.Name] = nil
+        christmasShopDiagnostic(item, "Card found, but it currently shows no stock.", now)
+        return
+    end
+
+    local shopItemName = card.Name
+    local attemptKey = tostring(item.shopName) .. ":" .. tostring(shopItemName)
+    local previousStock = lastChristmasBuyStock[attemptKey]
+    local lastAttempt = lastChristmasBuyAttemptAt[attemptKey] or 0
+
+    -- The shop restocks on a five-minute cycle. Do not fire duplicate requests
+    -- against an unchanged stock value, but allow a same-count restock after 305s.
+    if previousStock == currentStock and now - lastAttempt < 305 then
+        return
+    end
+
+    local remote = findChristmasShopPurchaseRemote()
+    if not remote then
+        if now - lastAttempt >= 2 then
+            lastChristmasBuyAttemptAt[attemptKey] = now
+            christmasShopDiagnostic(item, "BuyEventShopStock RemoteEvent not found; will retry.", now)
+        end
+        return
+    end
+
+    local requestOK, requestError = pcall(function()
+        remote:FireServer(shopItemName, item.shopName)
+    end)
+    if not requestOK then
+        lastChristmasBuyAttemptAt[attemptKey] = now
+        christmasShopDiagnostic(
+            item,
+            "Purchase request failed locally: " .. tostring(requestError),
+            now
+        )
+        return
+    end
+
+    -- Cache only after the RemoteEvent call succeeds locally. The previous
+    -- code cached stock before checking the remote, so a missing remote could
+    -- permanently suppress retries until the displayed stock changed.
+    lastChristmasBuyStock[attemptKey] = currentStock
+    lastChristmasBuyAttemptAt[attemptKey] = now
+    log(shopItemName .. " request sent | " .. tostring(currentStock)
+        .. " shown in stock | " .. tostring(item.price or "price unlisted")
+        .. " Jingle Bells | server purchase not yet confirmed.")
+end
 connect(player.Idled, function()
     if not state.alive or not state.switches.antiAFK then return end
     state.afkCount += 1
