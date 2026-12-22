@@ -690,7 +690,7 @@ addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, pr
 addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Pathfinds to live pickup points and replans when a route is blocked or stuck.")
 addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live canes first and confirms pickups against the Kitsune Candy Canes balance.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
-local CANDY_CANE_WALK_SPEED = 60
+local CANDY_CANE_WALK_SPEED = 70
 
 local candyCaneData = {
     active = false,
@@ -1745,6 +1745,7 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
             name = tostring(object.Name),
             source = source,
             instance = object,
+            live = source == "Live FloatingCollectable visual",
         }
     end
 
@@ -1808,6 +1809,7 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
                         name = "Candy Cane #" .. tostring(index),
                         source = "RainData coordinate fallback (visual folder unavailable)",
                         instance = eventFolder or workspace,
+                        live = false,
                     }
                 end
             end
@@ -1835,14 +1837,17 @@ end
 
 -- Recompute the path after a blocked waypoint or a period with no movement.
 -- Never replace a failed path with a blind MoveTo through the obstruction.
-local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation)
+local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation, targetInstance, targetIsLive)
     applyCandyCaneWalkSpeed(humanoid)
     local lastReason = "No route found"
-    local maxReplans = 3
+    local maxReplans = 4
 
     for planAttempt = 1, maxReplans do
         if not candyCaneMovementValid(humanoid, root, generation) then
             return false, "Movement cancelled"
+        end
+        if targetIsLive and (not targetInstance or not targetInstance.Parent) then
+            return false, "Live pickup disappeared; refreshing target list"
         end
         if (root.Position - targetPosition).Magnitude <= 6 then
             return true, "Already within pickup range"
@@ -1891,6 +1896,10 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
                         if blockedConnection then pcall(function() blockedConnection:Disconnect() end) end
                         return false, "Movement cancelled"
                     end
+                    if targetIsLive and (not targetInstance or not targetInstance.Parent) then
+                        if blockedConnection then pcall(function() blockedConnection:Disconnect() end) end
+                        return false, "Live pickup disappeared; refreshing target list"
+                    end
                     if waypoint.Action == Enum.PathWaypointAction.Jump then
                         humanoid.Jump = true
                     end
@@ -1908,6 +1917,10 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
                         if not candyCaneMovementValid(humanoid, root, generation) then
                             if blockedConnection then pcall(function() blockedConnection:Disconnect() end) end
                             return false, "Movement cancelled"
+                        end
+                        if targetIsLive and (not targetInstance or not targetInstance.Parent) then
+                            if blockedConnection then pcall(function() blockedConnection:Disconnect() end) end
+                            return false, "Live pickup disappeared; refreshing target list"
                         end
                         if blocked then
                             lastReason = "Path blocked at waypoint " .. tostring(waypointIndex)
@@ -2103,7 +2116,7 @@ local function startCandyCaneCollector()
     candyCaneRuntime.visitedTargets = {}
     candyCaneRuntime.currentTarget = "Watching for random cane spawns"
     candyCaneRuntime.diagnostic = speedApplied
-        and "WalkSpeed 60 active | choosing nearest live pickup."
+        and "WalkSpeed 70 target active | choosing nearest live pickup."
         or "WalkSpeed could not be changed; using current character speed."
     updateCandyCaneChaseStatus()
 
@@ -2149,7 +2162,8 @@ local function startCandyCaneCollector()
 
                 local progressBefore = tonumber(candyCaneData.rainCollected)
                 local reached, reason = moveCandyCaneCharacter(
-                    humanoid, root, nextTarget.position, generation
+                    humanoid, root, nextTarget.position, generation,
+                    nextTarget.instance, nextTarget.live == true
                 )
                 if generation ~= candyCaneRuntime.movementGeneration then break end
 
