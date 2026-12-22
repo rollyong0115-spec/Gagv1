@@ -690,7 +690,13 @@ addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, pr
 addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks to the nearest collectible drop; prioritizes any drop close to expiring.")
 addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live canes first and confirms pickups against the Kitsune Candy Canes balance.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
+-- Adaptive Auto Walk speeds. Normal keeps the proven baseline; urgent targets
+-- get a temporary boost, while the final approach slows down for pickup range.
 local CANDY_CANE_WALK_SPEED = 70
+local CANDY_CANE_URGENT_WALK_SPEED = 100
+local CANDY_CANE_APPROACH_WALK_SPEED = 36
+local CANDY_CANE_APPROACH_DISTANCE = 16
+local CANDY_CANE_URGENT_BUFFER_SECONDS = 5
 -- Mirrored from the official CandyCaneChaseController proximity/timing checks.
 local CANDY_CANE_COLLECT_RADIUS = 6
 local CANDY_CANE_COLLECT_VERTICAL_TOLERANCE = 8
@@ -766,6 +772,11 @@ local candyCaneRuntime = {
     activeRoot = nil,
     walkSpeedHumanoid = nil,
     walkSpeedBefore = nil,
+    walkSpeedApplied = nil,
+    activeSpeed = nil,
+    speedMode = "RESTORED",
+    urgentSpeedActivations = 0,
+    approachSpeedTransitions = 0,
     lastProgress = nil,
     acceptedProgress = 0,
     lastProgressAt = os.clock(),
@@ -1619,7 +1630,11 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "Movement targets skipped: " .. tostring(candyCaneRuntime.targetsSkipped),
         "Current movement target: " .. tostring(candyCaneRuntime.currentTarget),
         "Movement status: " .. tostring(candyCaneRuntime.diagnostic),
-        "Auto Walk route: nearest eligible drop; prioritizes urgent expiry; RainData index retained per target",
+        "Adaptive speed mode: " .. tostring(candyCaneRuntime.speedMode)
+            .. " | Applied WalkSpeed: " .. tostring(candyCaneRuntime.activeSpeed or "none"),
+        "Urgent speed activations: " .. tostring(candyCaneRuntime.urgentSpeedActivations)
+            .. " | Approach slowdowns: " .. tostring(candyCaneRuntime.approachSpeedTransitions),
+        "Auto Walk route: nearest eligible drop; prioritizes urgent expiry; adaptive speed; RainData index retained per target",
         "Official collection window: final 25% of fall | proximity: 6 horizontal / 8 vertical studs",
         "Collection method: official controller proximity pickup; no manual duplicate Collect request",
         "Claim status: " .. tostring(candyCaneRuntime.claimStatus),
@@ -1643,25 +1658,34 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
     if not copied then print(report) end
 end)
 
--- Keep the faster speed scoped to Candy Cane Auto Walk, and restore the
--- character's previous value when the worker stops.
+-- Adaptive speed is scoped to Candy Cane Auto Walk. Preserve the character's
+-- original speed and only restore it if our most recent value is still active.
 local function restoreCandyCaneWalkSpeed()
     local humanoid = candyCaneRuntime.walkSpeedHumanoid
     local previousSpeed = candyCaneRuntime.walkSpeedBefore
-    if humanoid and humanoid.Parent and type(previousSpeed) == "number" then
+    local appliedSpeed = candyCaneRuntime.walkSpeedApplied
+    if humanoid and humanoid.Parent
+        and type(previousSpeed) == "number"
+        and type(appliedSpeed) == "number" then
         pcall(function()
             -- Do not overwrite a speed change made by another game system.
-            if math.abs(humanoid.WalkSpeed - CANDY_CANE_WALK_SPEED) < 0.05 then
+            if math.abs(humanoid.WalkSpeed - appliedSpeed) < 0.05 then
                 humanoid.WalkSpeed = previousSpeed
             end
         end)
     end
     candyCaneRuntime.walkSpeedHumanoid = nil
     candyCaneRuntime.walkSpeedBefore = nil
+    candyCaneRuntime.walkSpeedApplied = nil
+    candyCaneRuntime.activeSpeed = nil
+    candyCaneRuntime.speedMode = "RESTORED"
 end
 
-local function applyCandyCaneWalkSpeed(humanoid)
+local function applyCandyCaneWalkSpeed(humanoid, requestedSpeed, mode)
     if not humanoid or not humanoid.Parent then return false end
+    local speed = math.max(tonumber(requestedSpeed) or CANDY_CANE_WALK_SPEED, 8)
+    mode = tostring(mode or "NORMAL")
+
     if candyCaneRuntime.walkSpeedHumanoid ~= humanoid then
         restoreCandyCaneWalkSpeed()
         local ok, previousSpeed = pcall(function()
@@ -1670,9 +1694,26 @@ local function applyCandyCaneWalkSpeed(humanoid)
         candyCaneRuntime.walkSpeedHumanoid = humanoid
         candyCaneRuntime.walkSpeedBefore = ok and tonumber(previousSpeed) or nil
     end
-    return pcall(function()
-        humanoid.WalkSpeed = CANDY_CANE_WALK_SPEED
+
+    local previousMode = candyCaneRuntime.speedMode
+    local ok = pcall(function()
+        if math.abs(humanoid.WalkSpeed - speed) >= 0.05 then
+            humanoid.WalkSpeed = speed
+        end
     end)
+    if ok then
+        if mode ~= previousMode then
+            if mode == "URGENT RUSH" then
+                candyCaneRuntime.urgentSpeedActivations += 1
+            elseif mode == "APPROACH" then
+                candyCaneRuntime.approachSpeedTransitions += 1
+            end
+        end
+        candyCaneRuntime.walkSpeedApplied = speed
+        candyCaneRuntime.activeSpeed = speed
+        candyCaneRuntime.speedMode = mode
+    end
+    return ok
 end
 
 -- Stop the active walking worker when the toggle is disabled or the rain ends.
@@ -1916,8 +1957,23 @@ end
 
 -- Recompute paths after blocked waypoints or stalled movement. If the path
 -- solver still fails, make one short direct-walk recovery attempt.
-local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation, targetInstance, targetIsLive, targetExpiresAt)
-    applyCandyCaneWalkSpeed(humanoid)
+local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation, targetInstance, targetIsLive, targetExpiresAt, rushForExpiry)
+    local travelSpeed = rushForExpiry and CANDY_CANE_URGENT_WALK_SPEED
+        or CANDY_CANE_WALK_SPEED
+    local travelMode = rushForExpiry and "URGENT RUSH" or "NORMAL"
+
+    local function refreshMovementSpeed()
+        local targetDistance = (root.Position - targetPosition).Magnitude
+        if targetDistance <= CANDY_CANE_APPROACH_DISTANCE then
+            applyCandyCaneWalkSpeed(
+                humanoid, CANDY_CANE_APPROACH_WALK_SPEED, "APPROACH"
+            )
+        else
+            applyCandyCaneWalkSpeed(humanoid, travelSpeed, travelMode)
+        end
+    end
+
+    refreshMovementSpeed()
     local lastReason = "No route found"
     local maxReplans = 2
 
@@ -2004,6 +2060,7 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
                             if blockedConnection then pcall(function() blockedConnection:Disconnect() end) end
                             return false, "Live pickup disappeared; refreshing target list"
                         end
+                        refreshMovementSpeed()
                         if blocked then
                             lastReason = "Path blocked at waypoint " .. tostring(waypointIndex)
                             replanNeeded = true
@@ -2079,6 +2136,7 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
         if targetIsLive and (not targetInstance or not targetInstance.Parent) then
             return false, "Live pickup disappeared during direct recovery"
         end
+        refreshMovementSpeed()
         local remaining = (root.Position - targetPosition).Magnitude
         if remaining <= 3.5 then
             return true, "Direct walk recovery reached pickup"
@@ -2234,14 +2292,18 @@ local function startCandyCaneCollector()
     candyCaneRuntime.collectionRainId = rainId
     candyCaneRuntime.activeHumanoid = humanoid
     candyCaneRuntime.activeRoot = root
-    local speedApplied = applyCandyCaneWalkSpeed(humanoid)
+    local speedApplied = applyCandyCaneWalkSpeed(
+        humanoid, CANDY_CANE_WALK_SPEED, "NORMAL"
+    )
     candyCaneRuntime.targetsReached = 0
     candyCaneRuntime.targetsSkipped = 0
     candyCaneRuntime.targetsTotal = 0
     candyCaneRuntime.visitedTargets = {}
+    candyCaneRuntime.urgentSpeedActivations = 0
+    candyCaneRuntime.approachSpeedTransitions = 0
     candyCaneRuntime.currentTarget = "Watching for random cane spawns"
     candyCaneRuntime.diagnostic = speedApplied
-        and "WalkSpeed 70 active | shortest-route collection is enabled."
+        and "Adaptive speed active | 70 normal / 100 urgent / 36 final approach."
         or "WalkSpeed unavailable | shortest-route collection at current speed."
     updateCandyCaneChaseStatus()
 
@@ -2277,7 +2339,9 @@ local function startCandyCaneCollector()
             local upcomingOpenAt = math.huge
             local upcomingIndex = nil
             local serverNow = workspace:GetServerTimeNow()
-            local moveSpeed = math.max(tonumber(humanoid.WalkSpeed) or 16, 8)
+            -- Use the normal baseline for expiry estimates so a prior
+            -- approach slowdown does not incorrectly make every drop urgent.
+            local moveSpeed = CANDY_CANE_WALK_SPEED
 
             for _, target in ipairs(targets) do
                 local attempts = tonumber(candyCaneRuntime.visitedTargets[target.key]) or 0
@@ -2319,17 +2383,31 @@ local function startCandyCaneCollector()
             end
 
             if nextTarget then
+                local targetDistance = (root.Position - nextTarget.position).Magnitude
+                local targetExpiry = tonumber(nextTarget.expiresAt)
+                local targetTimeRemaining = targetExpiry
+                    and (targetExpiry - serverNow) or math.huge
+                local targetTravelEstimate = targetDistance / CANDY_CANE_WALK_SPEED * 2.5 + 5
+                local rushForExpiry = targetExpiry ~= nil
+                    and targetTimeRemaining <= targetTravelEstimate
+                        + CANDY_CANE_URGENT_BUFFER_SECONDS
+
                 candyCaneRuntime.currentTarget = nextTarget.name
                     .. " @ " .. nextTarget.key
+                    .. (rushForExpiry and " | URGENT" or "")
                 candyCaneRuntime.diagnostic = tostring(nextTarget.source)
-                    .. " | moving to candidate; awaiting server collection confirmation."
+                    .. (rushForExpiry
+                        and " | expiry-critical target; 100 WalkSpeed rush enabled."
+                        or " | normal route; 70 WalkSpeed.")
+                    .. " | awaiting server collection confirmation."
                 updateCandyCaneChaseStatus()
 
                 local rainBefore = tonumber(candyCaneData.rainCollected)
                 local balanceBefore = tonumber(candyCaneData.candyCanes)
                 local reached, reason = moveCandyCaneCharacter(
                     humanoid, root, nextTarget.position, generation,
-                    nextTarget.instance, nextTarget.live == true, nextTarget.expiresAt
+                    nextTarget.instance, nextTarget.live == true, nextTarget.expiresAt,
+                    rushForExpiry
                 )
                 if generation ~= candyCaneRuntime.movementGeneration then break end
 
