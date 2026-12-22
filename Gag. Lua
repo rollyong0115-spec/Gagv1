@@ -691,6 +691,11 @@ addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks to the ne
 addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live canes first and confirms pickups against the Kitsune Candy Canes balance.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
 local CANDY_CANE_WALK_SPEED = 70
+-- Mirrored from the official CandyCaneChaseController proximity/timing checks.
+local CANDY_CANE_COLLECT_RADIUS = 6
+local CANDY_CANE_COLLECT_VERTICAL_TOLERANCE = 8
+local CANDY_CANE_COLLECT_OPEN_FRACTION = 0.75
+local CANDY_CANE_COLLECTION_CONFIRM_SECONDS = 3.5
 
 local candyCaneData = {
     active = false,
@@ -1614,6 +1619,9 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "Movement targets skipped: " .. tostring(candyCaneRuntime.targetsSkipped),
         "Current movement target: " .. tostring(candyCaneRuntime.currentTarget),
         "Movement status: " .. tostring(candyCaneRuntime.diagnostic),
+        "Auto Walk order: RainData array index ascending (1..actual Drops count)",
+        "Official collection window: final 25% of fall | proximity: 6 horizontal / 8 vertical studs",
+        "Collection method: official controller proximity pickup; no manual duplicate Collect request",
         "Claim status: " .. tostring(candyCaneRuntime.claimStatus),
         "Last Effect: " .. tostring(candyCaneData.lastEffect),
         "Last Notification: " .. tostring(candyCaneData.lastNotification),
@@ -1693,6 +1701,34 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
     local matchRadius = 20
     local matchedDrops = {}
 
+    -- Auto Walk should stand on the ground below the cane's X/Z point.
+    -- The official controller checks horizontal distance and a vertical
+    -- tolerance; chasing a falling model's changing Y coordinate is unstable.
+    local function getGroundApproachPosition(x, z)
+        local exclude = {character}
+        if chaseModel then exclude[#exclude + 1] = chaseModel end
+        if visualsFolder then exclude[#exclude + 1] = visualsFolder end
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = exclude
+        local ground
+        pcall(function()
+            ground = workspace:Raycast(
+                Vector3.new(x, (tonumber(candyCaneData.rainDataY) or 1000) + 500, z),
+                Vector3.new(0, -3000, 0),
+                params
+            )
+        end)
+        local groundY = ground and ground.Position.Y
+            or tonumber(candyCaneData.rainDataY)
+        if not groundY then return nil end
+        return Vector3.new(
+            x,
+            groundY + humanoid.HipHeight + (root.Size.Y * 0.5) + 0.25,
+            z
+        )
+    end
+
     local function addLiveTarget(object)
         if not object or not object.Parent
             or not object:IsA("Model")
@@ -1716,11 +1752,12 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
         local position = candyCaneInstancePosition(object)
         if not position or (position - root.Position).Magnitude > 1200 then return end
 
-        local targetPosition = Vector3.new(
-            position.X,
-            position.Y,
-            position.Z
-        )
+        -- Auto Walk approaches the cane's ground point. Auto TP keeps its
+        -- previous live-model position because includeRainData is not set.
+        local targetPosition = includeRainData
+            and getGroundApproachPosition(position.X, position.Z)
+            or position
+        targetPosition = targetPosition or position
         local key = tostring(object)
         if seen[key] then return end
         seen[key] = true
@@ -1769,6 +1806,14 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
             target.key = tostring(candyCaneData.rainId) .. ":drop:" .. tostring(bestIndex)
             target.name = "Candy Cane #" .. tostring(bestIndex)
             target.source = "Live FloatingCollectable visual (RainData matched)"
+            local matchedDrop = drops[bestIndex]
+            local matchedDropAt = type(matchedDrop) == "table"
+                and tonumber(matchedDrop[1]) or nil
+            if matchedDropAt then
+                target.collectOpensAt = matchedDropAt
+                    + fallTime * CANDY_CANE_COLLECT_OPEN_FRACTION
+                target.expiresAt = matchedDropAt + fallTime + lifetime
+            end
         end
     end
 
@@ -1840,6 +1885,8 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
                             live = false,
                             predicted = true,
                             dropIndex = index,
+                            collectOpensAt = dropAt
+                                + fallTime * CANDY_CANE_COLLECT_OPEN_FRACTION,
                             expiresAt = dropAt + fallTime + lifetime,
                         }
                     end
@@ -2148,26 +2195,8 @@ local function tryCandyCanePivotTo(character, root, targetPosition, generation)
         .. string.format("%.1f studs away", (root.Position - targetPosition).Magnitude)
 end
 
-local function requestCandyCaneDropCollect(dropIndex)
-    local index = tonumber(dropIndex)
-    if not index or index < 1 or index % 1 ~= 0 then
-        return false, "No valid RainData drop index for Collect request."
-    end
-    -- The user's Cobalt capture showed Collect(rainId, dropIndex), e.g.
-    -- ("R116_1797715800", 54). Fire only after Auto Walk reaches the pickup.
-    local remote = findRemote("Events/Christmas2026Event/CandyCaneChase/Collect")
-    if not remote or not remote:IsA("RemoteEvent") then
-        return false, "Candy Cane Collect RemoteEvent not found at the expected event path."
-    end
-    local ok, err = pcall(function()
-        remote:FireServer(tostring(candyCaneData.rainId), index)
-    end)
-    if not ok then
-        return false, "Collect request failed locally: " .. tostring(err)
-    end
-    return true, "Collect request sent for drop #" .. tostring(index) .. "."
-end
-
+-- Collection is delegated to the official controller. It sends Collect(RainId, Index)
+-- only when the cane enters its final-fall collection window and the player is close.
 local function startCandyCaneCollector()
     if not state.alive or not state.switches.autoCandyCaneChase then return end
     if state.switches.autoCandyCaneTeleport then
@@ -2212,8 +2241,8 @@ local function startCandyCaneCollector()
     candyCaneRuntime.visitedTargets = {}
     candyCaneRuntime.currentTarget = "Watching for random cane spawns"
     candyCaneRuntime.diagnostic = speedApplied
-        and "WalkSpeed 70 target active | choosing nearest live pickup."
-        or "WalkSpeed could not be changed; using current character speed."
+        and "WalkSpeed 70 active | following RainData indices in ascending order."
+        or "WalkSpeed unavailable | following RainData indices in ascending order at current speed."
     updateCandyCaneChaseStatus()
 
     task.spawn(function()
@@ -2237,24 +2266,39 @@ local function startCandyCaneCollector()
             candyCaneRuntime.targetsTotal = #targets
 
             local nextTarget = nil
+            local nextDropIndex = math.huge
             local nextPriority = math.huge
             local nextDistance = math.huge
+            local fallbackTarget = nil
+            local fallbackDistance = math.huge
             for _, target in ipairs(targets) do
                 local attempts = tonumber(candyCaneRuntime.visitedTargets[target.key]) or 0
                 if attempts < 2 and target.instance and target.instance.Parent then
                     local distance = (root.Position - target.position).Magnitude
-                    -- Chase real, replicated canes first. Among those, choose
-                    -- the nearest one. Use numbered RainData predictions only
-                    -- after no unvisited live visual remains.
-                    local priority = target.live == true and 1 or 2
-                    if priority < nextPriority
-                        or (priority == nextPriority and distance < nextDistance) then
-                        nextPriority = priority
-                        nextDistance = distance
-                        nextTarget = target
+                    local dropIndex = tonumber(target.dropIndex)
+                    if dropIndex and dropIndex >= 1 and dropIndex % 1 == 0 then
+                        -- RainData is an ordered array. Follow its valid indices
+                        -- 1..N; for the same index, prefer the live model over
+                        -- its predicted ground point.
+                        local priority = target.live == true and 1 or 2
+                        if dropIndex < nextDropIndex
+                            or (dropIndex == nextDropIndex and priority < nextPriority)
+                            or (dropIndex == nextDropIndex and priority == nextPriority
+                                and distance < nextDistance) then
+                            nextDropIndex = dropIndex
+                            nextPriority = priority
+                            nextDistance = distance
+                            nextTarget = target
+                        end
+                    elseif distance < fallbackDistance then
+                        -- Unmatched live visuals are a last-resort fallback;
+                        -- indexed drops retain the official controller's order.
+                        fallbackDistance = distance
+                        fallbackTarget = target
                     end
                 end
             end
+            if not nextTarget then nextTarget = fallbackTarget end
 
             if nextTarget then
                 candyCaneRuntime.currentTarget = nextTarget.name
@@ -2274,28 +2318,9 @@ local function startCandyCaneCollector()
                 local rainAfter = tonumber(candyCaneData.rainCollected)
                 local balanceAfter = tonumber(candyCaneData.candyCanes)
 
-                -- Give the normal touch/controller pickup a brief chance first.
-                -- If no server progress appears, use the captured Collect schema
-                -- for this reached, RainData-indexed cane (once per visit).
-                if reached and nextTarget.dropIndex then
-                    task.wait(0.2)
-                    rainAfter = tonumber(candyCaneData.rainCollected)
-                    balanceAfter = tonumber(candyCaneData.candyCanes)
-                    local alreadyCollected =
-                        (rainBefore ~= nil and rainAfter ~= nil and rainAfter > rainBefore)
-                        or (balanceBefore ~= nil and balanceAfter ~= nil and balanceAfter > balanceBefore)
-                    if not alreadyCollected then
-                        local requested, requestMessage =
-                            requestCandyCaneDropCollect(nextTarget.dropIndex)
-                        if requested then
-                            candyCaneRuntime.diagnostic = requestMessage
-                        else
-                            candyCaneRuntime.diagnostic =
-                                "Reached target; touch pickup not confirmed. " .. tostring(requestMessage)
-                        end
-                    end
-                end
-
+                -- Do not send a duplicate/early Collect remote. The official
+                -- controller performs its own proximity check and calls
+                -- Collect(RainId, Index) during the last quarter of the fall.
                 local function hasServerPickupIncrease()
                     local rainIncreased = rainBefore ~= nil
                         and rainAfter ~= nil and rainAfter > rainBefore
@@ -2305,13 +2330,53 @@ local function startCandyCaneCollector()
                 end
 
                 if reached and (rainBefore ~= nil or balanceBefore ~= nil) then
-                    local confirmDeadline = os.clock() + 2.5
+                    local serverNow = workspace:GetServerTimeNow()
+                    local collectOpensAt = tonumber(nextTarget.collectOpensAt)
+                    local expiresAt = tonumber(nextTarget.expiresAt)
+                    local waitUntilOpen = collectOpensAt
+                        and math.max(0, collectOpensAt - serverNow) or 0
+                    local waitSeconds = waitUntilOpen + CANDY_CANE_COLLECTION_CONFIRM_SECONDS
+                    if expiresAt then
+                        waitSeconds = math.min(waitSeconds,
+                            math.max(0, expiresAt - serverNow))
+                    end
+                    local confirmDeadline = os.clock() + waitSeconds
+                    local horizontalDistance = math.sqrt(
+                        (root.Position.X - nextTarget.position.X) ^ 2
+                        + (root.Position.Z - nextTarget.position.Z) ^ 2
+                    )
+                    local verticalDistance = math.abs(root.Position.Y - nextTarget.position.Y)
+                    local insideOfficialRange =
+                        horizontalDistance <= CANDY_CANE_COLLECT_RADIUS
+                        and verticalDistance <= CANDY_CANE_COLLECT_VERTICAL_TOLERANCE
+
+                    if collectOpensAt and serverNow < collectOpensAt then
+                        candyCaneRuntime.diagnostic = string.format(
+                            "In position | holding %.1fs for official collection window (index #%s).",
+                            collectOpensAt - serverNow, tostring(nextTarget.dropIndex or "?")
+                        )
+                        updateCandyCaneChaseStatus()
+                    elseif insideOfficialRange then
+                        candyCaneRuntime.diagnostic =
+                            "Inside official proximity range | waiting for controller pickup."
+                        updateCandyCaneChaseStatus()
+                    else
+                        candyCaneRuntime.diagnostic = string.format(
+                            "Approach check: %.1f horizontal / %.1f vertical studs; target is 6 / 8.",
+                            horizontalDistance, verticalDistance
+                        )
+                        updateCandyCaneChaseStatus()
+                    end
+
                     while os.clock() < confirmDeadline do
                         if generation ~= candyCaneRuntime.movementGeneration
                             or not state.switches.autoCandyCaneChase
-                            or not candyCaneData.active then
+                            or not candyCaneData.active
+                            or not root.Parent then
                             break
                         end
+                        local currentServerTime = workspace:GetServerTimeNow()
+                        if expiresAt and currentServerTime > expiresAt then break end
                         rainAfter = tonumber(candyCaneData.rainCollected)
                         balanceAfter = tonumber(candyCaneData.candyCanes)
                         local rainIncreased, balanceIncreased = hasServerPickupIncrease()
