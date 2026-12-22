@@ -620,6 +620,7 @@ local eventShopPanel = shopCategory("CHRISTMAS", false)
 -- Only the Christmas items selected by the user are exposed for auto-buy.
 addToggle("christmasNutcracker", "Festive Nutcracker Grove", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
 addToggle("christmasNorthStar", "Festive North Star", "Christmas Seeds Shop | stock-triggered", eventShopPanel)
+addToggle("christmasEverfrostAntler", "Festive Everfrost Antler", "Christmas Seeds Shop | 250,000 Jingle Bells | stock-triggered", eventShopPanel)
 addToggle("jingleSeedPack", "Festive Wrapped Seed Pack", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleOrnament", "Ornament Sprinkler", "Jingle Bells Shop | stock-triggered", eventShopPanel)
 addToggle("jingleCrate", "Wrapped Crate", "Jingle Bells Shop | stock-triggered", eventShopPanel)
@@ -6568,6 +6569,7 @@ local lastChristmasBuyStock = {}
 local christmasShopItems = {
     {key = "christmasNutcracker", name = "Festive Nutcracker Grove", shopName = "Christmas Seeds Shop"},
     {key = "christmasNorthStar", name = "Festive North Star", shopName = "Christmas Seeds Shop"},
+    {key = "christmasEverfrostAntler", name = "Festive Everfrost Antler", aliases = {"Everfrost Antler", "Everfrost Antler Seed"}, shopName = "Christmas Seeds Shop", price = 250000},
     {key = "jingleSeedPack", name = "Festive Wrapped Seed Pack", shopName = "Jingle Bells Shop"},
     {key = "jingleOrnament", name = "Ornament Sprinkler", shopName = "Jingle Bells Shop"},
     {key = "jingleCrate", name = "Wrapped Crate", shopName = "Jingle Bells Shop"},
