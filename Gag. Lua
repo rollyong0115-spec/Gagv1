@@ -695,8 +695,8 @@ local CANDY_CANE_CLEANUP_SECONDS = 180
 -- get a temporary boost, while the final approach slows down for pickup range.
 local CANDY_CANE_WALK_SPEED = 85
 local CANDY_CANE_URGENT_WALK_SPEED = 115
-local CANDY_CANE_APPROACH_WALK_SPEED = 42
-local CANDY_CANE_APPROACH_DISTANCE = 14
+local CANDY_CANE_APPROACH_WALK_SPEED = 55
+local CANDY_CANE_APPROACH_DISTANCE = 9
 local CANDY_CANE_URGENT_BUFFER_SECONDS = 5
 -- Mirrored from the official CandyCaneChaseController proximity/timing checks.
 local CANDY_CANE_COLLECT_RADIUS = 6
@@ -1732,6 +1732,8 @@ state.candyCaneStop = function()
     candyCaneRuntime.currentTarget = "Stopped"
 end
 
+local candyCaneGroundYCache = {rainId = nil, entries = {}}
+
 local function getCandyCaneMovementTargets(canesContainer, chaseModel, character, humanoid, root, includeRainData)
     local targets = {}
     local seen = {}
@@ -1742,28 +1744,50 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
     local lifetime = math.max(tonumber(candyCaneData.rainDataLifetime) or 45, 1)
     local matchRadius = 20
     local matchedDrops = {}
+    local cacheRainId = tostring(candyCaneData.rainId or "")
+    if candyCaneGroundYCache.rainId ~= cacheRainId then
+        candyCaneGroundYCache.rainId = cacheRainId
+        candyCaneGroundYCache.entries = {}
+    end
 
     -- Auto Walk should stand on the ground below the cane's X/Z point.
     -- The official controller checks horizontal distance and a vertical
     -- tolerance; chasing a falling model's changing Y coordinate is unstable.
-    local function getGroundApproachPosition(x, z)
-        local exclude = {character}
-        if chaseModel then exclude[#exclude + 1] = chaseModel end
-        if visualsFolder then exclude[#exclude + 1] = visualsFolder end
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances = exclude
-        local ground
-        pcall(function()
-            ground = workspace:Raycast(
-                Vector3.new(x, (tonumber(candyCaneData.rainDataY) or 1000) + 500, z),
-                Vector3.new(0, -3000, 0),
-                params
-            )
-        end)
-        local groundY = ground and ground.Position.Y
-            or tonumber(candyCaneData.rainDataY)
-        if not groundY then return nil end
+    local function getGroundApproachPosition(x, z, cacheKey)
+        local groundY
+        if cacheKey then
+            local cached = candyCaneGroundYCache.entries[cacheKey]
+            if cached and math.abs(cached.x - x) < 0.05
+                and math.abs(cached.z - z) < 0.05 then
+                groundY = cached.y
+            end
+        end
+        if groundY == nil then
+            local exclude = {character}
+            if chaseModel then exclude[#exclude + 1] = chaseModel end
+            if visualsFolder then exclude[#exclude + 1] = visualsFolder end
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = exclude
+            local ground
+            pcall(function()
+                ground = workspace:Raycast(
+                    Vector3.new(x, (tonumber(candyCaneData.rainDataY) or 1000) + 500, z),
+                    Vector3.new(0, -3000, 0),
+                    params
+                )
+            end)
+            groundY = ground and ground.Position.Y
+                or tonumber(candyCaneData.rainDataY)
+            if cacheKey and groundY ~= nil then
+                candyCaneGroundYCache.entries[cacheKey] = {
+                    x = x,
+                    z = z,
+                    y = groundY,
+                }
+            end
+        end
+        if groundY == nil then return nil end
         return Vector3.new(
             x,
             groundY + humanoid.HipHeight + (root.Size.Y * 0.5) + 0.25,
@@ -1881,7 +1905,6 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
 
             if dropAt and x and z
                 and attempts < 2
-                and serverNow >= dropAt - 0.75
                 and serverNow <= dropAt + fallTime + lifetime
                 and (Vector3.new(x, root.Position.Y, z) - root.Position).Magnitude <= 1200 then
 
@@ -1896,31 +1919,13 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
                 end
 
                 if not nearbyLive then
-                    local exclude = {character}
-                    if chaseModel then exclude[#exclude + 1] = chaseModel end
-                    if visualsFolder then exclude[#exclude + 1] = visualsFolder end
-                    local params = RaycastParams.new()
-                    params.FilterType = Enum.RaycastFilterType.Exclude
-                    params.FilterDescendantsInstances = exclude
-
-                    local ground
-                    pcall(function()
-                        ground = workspace:Raycast(
-                            Vector3.new(x, (tonumber(candyCaneData.rainDataY) or 1000) + 500, z),
-                            Vector3.new(0, -3000, 0),
-                            params
-                        )
-                    end)
-                    local groundY = ground and ground.Position.Y
-                        or tonumber(candyCaneData.rainDataY)
-                    if groundY then
+                    local approachPosition = getGroundApproachPosition(
+                        x, z, "drop:" .. tostring(index)
+                    )
+                    if approachPosition then
                         targets[#targets + 1] = {
                             key = key,
-                            position = Vector3.new(
-                                x,
-                                groundY + humanoid.HipHeight + (root.Size.Y * 0.5) + 0.25,
-                                z
-                            ),
+                            position = approachPosition,
                             name = "Candy Cane #" .. tostring(index),
                             source = "RainData numbered drop #" .. tostring(index),
                             instance = visualsFolder or eventFolder or workspace,
@@ -2326,7 +2331,7 @@ local function startCandyCaneCollector()
     candyCaneRuntime.approachSpeedTransitions = 0
     candyCaneRuntime.currentTarget = "Watching for random cane spawns"
     candyCaneRuntime.diagnostic = speedApplied
-        and "Adaptive speed active | 85 normal / 115 urgent / 42 final approach."
+        and "Adaptive speed active | 85 normal / 115 urgent / 55 final approach; pre-positioning enabled."
         or "WalkSpeed unavailable | shortest-route collection at current speed."
     updateCandyCaneChaseStatus()
 
@@ -2352,10 +2357,10 @@ local function startCandyCaneCollector()
 
             local serverNow = workspace:GetServerTimeNow()
             local function selectBestCandyCaneTarget(targetList, selectionTime)
-                local bestTarget, bestDistance = nil, math.huge
+                local bestTarget, bestReadyAt, bestDistance = nil, math.huge, math.huge
                 local urgentTarget, urgentExpiry, urgentDistance = nil, math.huge, math.huge
                 local upcomingOpenAt, upcomingIndex = math.huge, nil
-                local moveSpeed = CANDY_CANE_WALK_SPEED
+                local moveSpeed = math.max(CANDY_CANE_WALK_SPEED, 8)
 
                 for _, target in ipairs(targetList) do
                     local attempts = tonumber(candyCaneRuntime.visitedTargets[target.key]) or 0
@@ -2365,17 +2370,26 @@ local function startCandyCaneCollector()
                         local collectOpensAt = tonumber(target.collectOpensAt)
                         local expiresAt = tonumber(target.expiresAt)
 
-                        if dropIndex and collectOpensAt and selectionTime < collectOpensAt then
-                            if collectOpensAt < upcomingOpenAt then
-                                upcomingOpenAt = collectOpensAt
-                                upcomingIndex = dropIndex
-                            end
-                        elseif not expiresAt or selectionTime < expiresAt then
-                            local travelEstimate = distance / moveSpeed * 2.5 + 5
+                        if dropIndex and collectOpensAt
+                            and selectionTime < collectOpensAt
+                            and collectOpensAt < upcomingOpenAt then
+                            upcomingOpenAt = collectOpensAt
+                            upcomingIndex = dropIndex
+                        end
+
+                        if not expiresAt or selectionTime < expiresAt then
+                            -- Estimate travel while the cane is still falling.
+                            -- If we can arrive early, wait at the ground pickup point.
+                            local travelEstimate = distance / moveSpeed * 1.65 + 1.5
+                            local estimatedReadyAt = math.max(
+                                selectionTime + travelEstimate,
+                                collectOpensAt or selectionTime
+                            )
                             local timeRemaining = expiresAt
                                 and (expiresAt - selectionTime) or math.huge
                             local expiryIsUrgent = expiresAt
-                                and timeRemaining <= travelEstimate + 5
+                                and timeRemaining <= travelEstimate
+                                    + CANDY_CANE_URGENT_BUFFER_SECONDS
 
                             if expiryIsUrgent then
                                 if expiresAt < urgentExpiry
@@ -2384,7 +2398,10 @@ local function startCandyCaneCollector()
                                     urgentDistance = distance
                                     urgentTarget = target
                                 end
-                            elseif not urgentTarget and distance < bestDistance then
+                            elseif not urgentTarget
+                                and (estimatedReadyAt < bestReadyAt
+                                    or (estimatedReadyAt == bestReadyAt and distance < bestDistance)) then
+                                bestReadyAt = estimatedReadyAt
                                 bestDistance = distance
                                 bestTarget = target
                             end
@@ -2443,7 +2460,18 @@ local function startCandyCaneCollector()
                 local urgentReplacement = newUrgent
                     and (not currentUrgent
                         or (newExpiry and currentExpiry and newExpiry < currentExpiry - 1.5))
-                if not plausibleCloser and not urgentReplacement then
+                local currentOpenAt = tonumber(currentFresh.collectOpensAt) or scanServerTime
+                local newOpenAt = tonumber(refreshedBest.collectOpensAt) or scanServerTime
+                local currentEstimatedReadyAt = math.max(
+                    scanServerTime + currentDistance / CANDY_CANE_WALK_SPEED * 1.65 + 1.5,
+                    currentOpenAt
+                )
+                local newEstimatedReadyAt = math.max(
+                    scanServerTime + newDistance / CANDY_CANE_WALK_SPEED * 1.65 + 1.5,
+                    newOpenAt
+                )
+                local betterSchedule = newEstimatedReadyAt + 1.0 < currentEstimatedReadyAt
+                if not plausibleCloser and not urgentReplacement and not betterSchedule then
                     return false
                 end
 
@@ -2484,6 +2512,19 @@ local function startCandyCaneCollector()
 
                 if urgentReplacement then
                     return true, "A closer-expiring cane has priority; rerouting."
+                end
+                local currentRouteDistance = currentPathDistance or currentDistance
+                local newRouteDistance = newPathDistance or newDistance
+                local currentRouteReadyAt = math.max(
+                    scanServerTime + currentRouteDistance / CANDY_CANE_WALK_SPEED * 1.65 + 1.5,
+                    currentOpenAt
+                )
+                local newRouteReadyAt = math.max(
+                    scanServerTime + newRouteDistance / CANDY_CANE_WALK_SPEED * 1.65 + 1.5,
+                    newOpenAt
+                )
+                if newRouteReadyAt + 1.0 < currentRouteReadyAt then
+                    return true, "A drop with a better arrival window appeared; rerouting."
                 end
                 if currentPathDistance and newPathDistance then
                     if newPathDistance <= currentPathDistance * 0.82
