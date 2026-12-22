@@ -687,7 +687,7 @@ do
 -- The manual reward button remains separate from the walking worker.
 section("★ CANDY CANE CHASE | NEW")
 addToggle("candyCaneMonitor", "Candy Cane Chase Monitor", "Read-only rain ID, progress, and world-object diagnostics.")
-addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks numbered RainData drops in order and waits for the official pickup window.")
+addToggle("autoCandyCaneChase", "Auto Walk Candy Canes (BETA)", "Walks to the nearest collectible drop; prioritizes any drop close to expiring.")
 addToggle("autoCandyCaneTeleport", "Auto TP Candy Canes (BETA)", "Targets live canes first and confirms pickups against the Kitsune Candy Canes balance.")
 local CANDY_CANE_CLEANUP_SECONDS = 180
 local CANDY_CANE_WALK_SPEED = 70
@@ -1619,7 +1619,7 @@ connect(candyCaneCopyButton.MouseButton1Click, function()
         "Movement targets skipped: " .. tostring(candyCaneRuntime.targetsSkipped),
         "Current movement target: " .. tostring(candyCaneRuntime.currentTarget),
         "Movement status: " .. tostring(candyCaneRuntime.diagnostic),
-        "Auto Walk order: RainData array index ascending (1..actual Drops count)",
+        "Auto Walk route: nearest eligible drop; prioritizes urgent expiry; RainData index retained per target",
         "Official collection window: final 25% of fall | proximity: 6 horizontal / 8 vertical studs",
         "Collection method: official controller proximity pickup; no manual duplicate Collect request",
         "Claim status: " .. tostring(candyCaneRuntime.claimStatus),
@@ -2241,8 +2241,8 @@ local function startCandyCaneCollector()
     candyCaneRuntime.visitedTargets = {}
     candyCaneRuntime.currentTarget = "Watching for random cane spawns"
     candyCaneRuntime.diagnostic = speedApplied
-        and "WalkSpeed 70 active | following RainData indices in ascending order."
-        or "WalkSpeed unavailable | following RainData indices in ascending order at current speed."
+        and "WalkSpeed 70 active | shortest-route collection is enabled."
+        or "WalkSpeed unavailable | shortest-route collection at current speed."
     updateCandyCaneChaseStatus()
 
     task.spawn(function()
@@ -2265,40 +2265,60 @@ local function startCandyCaneCollector()
             )
             candyCaneRuntime.targetsTotal = #targets
 
+            -- RainData indices remain attached to each target for correct
+            -- identity, but walking order is optimized after a drop is live:
+            -- choose the nearest eligible cane, except when another cane is
+            -- close enough to expiry that it needs urgent attention.
             local nextTarget = nil
-            local nextDropIndex = math.huge
-            local nextPriority = math.huge
             local nextDistance = math.huge
-            local fallbackTarget = nil
-            local fallbackDistance = math.huge
+            local urgentTarget = nil
+            local urgentExpiry = math.huge
+            local upcomingOpenAt = math.huge
+            local upcomingIndex = nil
+            local serverNow = workspace:GetServerTimeNow()
+            local moveSpeed = math.max(tonumber(humanoid.WalkSpeed) or 16, 8)
+
             for _, target in ipairs(targets) do
                 local attempts = tonumber(candyCaneRuntime.visitedTargets[target.key]) or 0
                 if attempts < 2 and target.instance and target.instance.Parent then
                     local distance = (root.Position - target.position).Magnitude
                     local dropIndex = tonumber(target.dropIndex)
-                    if dropIndex and dropIndex >= 1 and dropIndex % 1 == 0 then
-                        -- RainData is an ordered array. Follow its valid indices
-                        -- 1..N; for the same index, prefer the live model over
-                        -- its predicted ground point.
-                        local priority = target.live == true and 1 or 2
-                        if dropIndex < nextDropIndex
-                            or (dropIndex == nextDropIndex and priority < nextPriority)
-                            or (dropIndex == nextDropIndex and priority == nextPriority
-                                and distance < nextDistance) then
-                            nextDropIndex = dropIndex
-                            nextPriority = priority
+                    local collectOpensAt = tonumber(target.collectOpensAt)
+                    local expiresAt = tonumber(target.expiresAt)
+
+                    if dropIndex and collectOpensAt and serverNow < collectOpensAt then
+                        if collectOpensAt < upcomingOpenAt then
+                            upcomingOpenAt = collectOpensAt
+                            upcomingIndex = dropIndex
+                        end
+                    else
+                        local travelEstimate = distance / moveSpeed * 2.5 + 5
+                        local timeRemaining = expiresAt
+                            and (expiresAt - serverNow) or math.huge
+                        local expiryIsUrgent = expiresAt
+                            and timeRemaining <= travelEstimate + 5
+
+                        if expiryIsUrgent then
+                            if expiresAt < urgentExpiry
+                                or (expiresAt == urgentExpiry and distance < nextDistance) then
+                                urgentExpiry = expiresAt
+                                urgentTarget = target
+                                nextDistance = distance
+                            end
+                        elseif not urgentTarget and distance < nextDistance then
+                            nextDistance = distance
+                            nextTarget = target
+                        elseif not urgentTarget and nextTarget and distance < nextDistance then
                             nextDistance = distance
                             nextTarget = target
                         end
-                    elseif distance < fallbackDistance then
-                        -- Unmatched live visuals are a last-resort fallback;
-                        -- indexed drops retain the official controller's order.
-                        fallbackDistance = distance
-                        fallbackTarget = target
                     end
                 end
             end
-            if not nextTarget then nextTarget = fallbackTarget end
+
+            if urgentTarget then
+                nextTarget = urgentTarget
+            end
 
             if nextTarget then
                 candyCaneRuntime.currentTarget = nextTarget.name
@@ -2415,10 +2435,20 @@ local function startCandyCaneCollector()
                 end
                 updateCandyCaneChaseStatus()
             else
-                candyCaneRuntime.currentTarget = "Waiting for next random spawn"
-                candyCaneRuntime.diagnostic = "No qualified Candy Cane object detected yet; live spawn watcher remains active."
+                if upcomingIndex and upcomingOpenAt < math.huge then
+                    local waitFor = math.max(0, upcomingOpenAt - workspace:GetServerTimeNow())
+                    candyCaneRuntime.currentTarget = "Waiting for drop #" .. tostring(upcomingIndex)
+                    candyCaneRuntime.diagnostic = string.format(
+                        "Next RainData drop opens in %.1fs | waiting for a collectible target.",
+                        waitFor
+                    )
+                else
+                    candyCaneRuntime.currentTarget = "Waiting for next random spawn"
+                    candyCaneRuntime.diagnostic =
+                        "No unvisited, unexpired collectible target detected; live spawn watcher remains active."
+                end
                 updateCandyCaneChaseStatus()
-                task.wait(0.35)
+                task.wait(0.2)
             end
         end
 
