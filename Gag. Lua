@@ -1682,7 +1682,7 @@ state.candyCaneStop = function()
     candyCaneRuntime.currentTarget = "Stopped"
 end
 
-local function getCandyCaneMovementTargets(canesContainer, chaseModel, character, humanoid, root)
+local function getCandyCaneMovementTargets(canesContainer, chaseModel, character, humanoid, root, includeRainData)
     local targets = {}
     local seen = {}
     local visualsFolder = workspace:FindFirstChild("CandyCaneChaseVisuals")
@@ -1772,6 +1772,13 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
         end
     end
 
+    -- Teleport mode keeps its original source contract: when live visuals exist,
+    -- this helper returns only those visuals. Auto Walk explicitly opts into the
+    -- merged live + RainData list so its new predictions do not alter Auto TP.
+    if visualsFolder and not includeRainData then
+        return targets
+    end
+
     -- IMPORTANT: RainData is not only a fallback for a missing visuals folder.
     -- The folder can exist while containing only a few replicated models.
     -- Merge every still-live numbered drop so valid canes are not ignored.
@@ -1782,7 +1789,8 @@ local function getCandyCaneMovementTargets(canesContainer, chaseModel, character
             local x = tonumber(drop[2])
             local z = tonumber(drop[3])
             local key = tostring(candyCaneData.rainId) .. ":drop:" .. tostring(index)
-            local attempts = tonumber(candyCaneRuntime.visitedTargets[key]) or 0
+            local attempts = includeRainData
+                and (tonumber(candyCaneRuntime.visitedTargets[key]) or 0) or 0
 
             if dropAt and x and z
                 and attempts < 2
@@ -1861,7 +1869,7 @@ end
 
 -- Recompute the path after a blocked waypoint or a period with no movement.
 -- Never replace a failed path with a blind MoveTo through the obstruction.
-local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation, targetInstance, targetIsLive)
+local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation, targetInstance, targetIsLive, targetExpiresAt)
     applyCandyCaneWalkSpeed(humanoid)
     local lastReason = "No route found"
     local maxReplans = 4
@@ -1869,6 +1877,9 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
     for planAttempt = 1, maxReplans do
         if not candyCaneMovementValid(humanoid, root, generation) then
             return false, "Movement cancelled"
+        end
+        if targetExpiresAt and workspace:GetServerTimeNow() > targetExpiresAt then
+            return false, "RainData drop expired before approach"
         end
         if targetIsLive and (not targetInstance or not targetInstance.Parent) then
             return false, "Live pickup disappeared; refreshing target list"
@@ -2160,7 +2171,7 @@ local function startCandyCaneCollector()
             local latestContainer = latestChaseModel
                 and latestChaseModel:FindFirstChild("CandyCanes", true)
             local targets = getCandyCaneMovementTargets(
-                latestContainer, latestChaseModel, character, humanoid, root
+                latestContainer, latestChaseModel, character, humanoid, root, true
             )
             candyCaneRuntime.targetsTotal = #targets
 
@@ -2195,7 +2206,7 @@ local function startCandyCaneCollector()
                 local balanceBefore = tonumber(candyCaneData.candyCanes)
                 local reached, reason = moveCandyCaneCharacter(
                     humanoid, root, nextTarget.position, generation,
-                    nextTarget.instance, nextTarget.live == true
+                    nextTarget.instance, nextTarget.live == true, nextTarget.expiresAt
                 )
                 if generation ~= candyCaneRuntime.movementGeneration then break end
 
