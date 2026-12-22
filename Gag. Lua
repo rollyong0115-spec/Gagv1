@@ -696,13 +696,13 @@ local CANDY_CANE_CLEANUP_SECONDS = 180
 local CANDY_CANE_WALK_SPEED = 85
 local CANDY_CANE_URGENT_WALK_SPEED = 115
 local CANDY_CANE_APPROACH_WALK_SPEED = 55
-local CANDY_CANE_APPROACH_DISTANCE = 9
-local CANDY_CANE_URGENT_BUFFER_SECONDS = 5
+local CANDY_CANE_APPROACH_DISTANCE = 5
+local CANDY_CANE_URGENT_BUFFER_SECONDS = 1.5
 -- Mirrored from the official CandyCaneChaseController proximity/timing checks.
 local CANDY_CANE_COLLECT_RADIUS = 6
 local CANDY_CANE_COLLECT_VERTICAL_TOLERANCE = 8
 local CANDY_CANE_COLLECT_OPEN_FRACTION = 0.75
-local CANDY_CANE_COLLECTION_CONFIRM_SECONDS = 3.5
+local CANDY_CANE_COLLECTION_CONFIRM_SECONDS = 1.25
 
 local candyCaneData = {
     active = false,
@@ -1974,18 +1974,25 @@ local function moveCandyCaneCharacter(humanoid, root, targetPosition, generation
         return false, nil
     end
 
-    local travelSpeed = rushForExpiry and CANDY_CANE_URGENT_WALK_SPEED
-        or CANDY_CANE_WALK_SPEED
-    local travelMode = rushForExpiry and "URGENT RUSH" or "NORMAL"
-
     local function refreshMovementSpeed()
         local targetDistance = (root.Position - targetPosition).Magnitude
+        local expiryRemaining = targetExpiresAt
+            and (targetExpiresAt - workspace:GetServerTimeNow()) or math.huge
+        local estimatedTravel = targetDistance / CANDY_CANE_WALK_SPEED * 1.65 + 1.5
+        local urgentNow = targetExpiresAt ~= nil
+            and expiryRemaining > 0
+            and expiryRemaining <= estimatedTravel + CANDY_CANE_URGENT_BUFFER_SECONDS
+
         if targetDistance <= CANDY_CANE_APPROACH_DISTANCE then
             applyCandyCaneWalkSpeed(
                 humanoid, CANDY_CANE_APPROACH_WALK_SPEED, "APPROACH"
             )
+        elseif urgentNow then
+            applyCandyCaneWalkSpeed(
+                humanoid, CANDY_CANE_URGENT_WALK_SPEED, "URGENT RUSH"
+            )
         else
-            applyCandyCaneWalkSpeed(humanoid, travelSpeed, travelMode)
+            applyCandyCaneWalkSpeed(humanoid, CANDY_CANE_WALK_SPEED, "NORMAL")
         end
     end
 
@@ -2449,11 +2456,13 @@ local function startCandyCaneCollector()
                 local currentUrgent = currentExpiry ~= nil
                     and currentExpiry > scanServerTime
                     and (currentExpiry - scanServerTime)
-                        <= currentDistance / CANDY_CANE_WALK_SPEED * 2.5 + 10
+                        <= currentDistance / CANDY_CANE_WALK_SPEED * 1.65
+                            + 1.5 + CANDY_CANE_URGENT_BUFFER_SECONDS
                 local newUrgent = newExpiry ~= nil
                     and newExpiry > scanServerTime
                     and (newExpiry - scanServerTime)
-                        <= newDistance / CANDY_CANE_WALK_SPEED * 2.5 + 10
+                        <= newDistance / CANDY_CANE_WALK_SPEED * 1.65
+                            + 1.5 + CANDY_CANE_URGENT_BUFFER_SECONDS
 
                 local plausibleCloser = newDistance <= currentDistance * 0.82
                     and currentDistance - newDistance >= 12
@@ -2548,7 +2557,8 @@ local function startCandyCaneCollector()
                 local targetExpiry = tonumber(nextTarget.expiresAt)
                 local targetTimeRemaining = targetExpiry
                     and (targetExpiry - serverNow) or math.huge
-                local targetTravelEstimate = targetDistance / CANDY_CANE_WALK_SPEED * 2.5 + 5
+                local targetTravelEstimate =
+                    targetDistance / CANDY_CANE_WALK_SPEED * 1.65 + 1.5
                 local rushForExpiry = targetExpiry ~= nil
                     and targetTimeRemaining <= targetTravelEstimate
                         + CANDY_CANE_URGENT_BUFFER_SECONDS
@@ -2633,6 +2643,7 @@ local function startCandyCaneCollector()
                         updateCandyCaneChaseStatus()
                     end
 
+                    local yieldedToBetterTarget = false
                     while os.clock() < confirmDeadline do
                         if generation ~= candyCaneRuntime.movementGeneration
                             or not state.switches.autoCandyCaneChase
@@ -2646,41 +2657,70 @@ local function startCandyCaneCollector()
                         balanceAfter = tonumber(candyCaneData.candyCanes)
                         local rainIncreased, balanceIncreased = hasServerPickupIncrease()
                         if rainIncreased or balanceIncreased then break end
-                        task.wait(0.1)
+
+                        -- While staged early, yield to another drop with a
+                        -- meaningfully earlier arrival/collection window.
+                        if not collectOpensAt
+                            or collectOpensAt - currentServerTime > 0.45 then
+                            local shouldSwitch, switchReason =
+                                shouldRetargetCurrentTarget(nextTarget)
+                            if shouldSwitch then
+                                yieldedToBetterTarget = true
+                                retargeted = true
+                                reason = switchReason or "Switching to a better-timed cane."
+                                break
+                            end
+                        end
+                        task.wait(0.12)
+                    end
+
+                    if yieldedToBetterTarget then
+                        candyCaneRuntime.currentTarget = "Re-evaluating nearby candy canes"
+                        candyCaneRuntime.diagnostic =
+                            "Yielding staged position to a better-timed candy cane | "
+                            .. tostring(reason)
                     end
                 end
 
-                local rainIncreased, balanceIncreased = hasServerPickupIncrease()
-                if rainIncreased or balanceIncreased then
-                    candyCaneRuntime.visitedTargets[nextTarget.key] = 99
-                    candyCaneRuntime.targetsReached += 1
-                    local confirmation = {}
-                    if rainIncreased then
-                        confirmation[#confirmation + 1] = "RainCollected "
-                            .. tostring(rainBefore) .. " -> " .. tostring(rainAfter)
-                    end
-                    if balanceIncreased then
-                        confirmation[#confirmation + 1] = "CandyCanes "
-                            .. tostring(balanceBefore) .. " -> " .. tostring(balanceAfter)
-                    end
-                    candyCaneRuntime.diagnostic = "Server confirmed pickup | "
-                        .. table.concat(confirmation, " | ")
+                if retargeted then
+                    candyCaneRuntime.currentTarget = "Re-evaluating nearby candy canes"
+                    candyCaneRuntime.diagnostic = tostring(reason)
                 else
-                    local attempts = (tonumber(candyCaneRuntime.visitedTargets[nextTarget.key]) or 0) + 1
-                    candyCaneRuntime.visitedTargets[nextTarget.key] = attempts
-                    if attempts >= 2 then
-                        candyCaneRuntime.targetsSkipped += 1
-                        candyCaneRuntime.diagnostic = "No server counter increase after 2 visits: "
-                            .. nextTarget.name .. " | " .. tostring(reason)
+                    local rainIncreased, balanceIncreased = hasServerPickupIncrease()
+                    if rainIncreased or balanceIncreased then
+                        candyCaneRuntime.visitedTargets[nextTarget.key] = 99
+                        candyCaneRuntime.targetsReached += 1
+                        local confirmation = {}
+                        if rainIncreased then
+                            confirmation[#confirmation + 1] = "RainCollected "
+                                .. tostring(rainBefore) .. " -> " .. tostring(rainAfter)
+                        end
+                        if balanceIncreased then
+                            confirmation[#confirmation + 1] = "CandyCanes "
+                                .. tostring(balanceBefore) .. " -> " .. tostring(balanceAfter)
+                        end
+                        candyCaneRuntime.diagnostic = "Server confirmed pickup | "
+                            .. table.concat(confirmation, " | ")
                     else
-                        candyCaneRuntime.diagnostic = reached
-                            and "Reached candidate but no server counter increase; retrying once."
-                            or "Could not reach candidate; retrying once | " .. tostring(reason)
+                        local attempts = (tonumber(candyCaneRuntime.visitedTargets[nextTarget.key]) or 0) + 1
+                        candyCaneRuntime.visitedTargets[nextTarget.key] = attempts
+                        if attempts >= 2 then
+                            candyCaneRuntime.targetsSkipped += 1
+                            candyCaneRuntime.diagnostic = "No server counter increase after 2 visits: "
+                                .. nextTarget.name .. " | " .. tostring(reason)
+                        else
+                            candyCaneRuntime.diagnostic = reached
+                                and "Reached candidate but no server counter increase; retrying once."
+                                or "Could not reach candidate; retrying once | " .. tostring(reason)
+                        end
                     end
                 end
                 updateCandyCaneChaseStatus()
                 end
             else
+                -- Do not leave the last urgent speed active when all current
+                -- targets have expired or the worker is waiting for a new spawn.
+                applyCandyCaneWalkSpeed(humanoid, CANDY_CANE_WALK_SPEED, "NORMAL")
                 if upcomingIndex and upcomingOpenAt < math.huge then
                     local waitFor = math.max(0, upcomingOpenAt - workspace:GetServerTimeNow())
                     candyCaneRuntime.currentTarget = "Waiting for drop #" .. tostring(upcomingIndex)
